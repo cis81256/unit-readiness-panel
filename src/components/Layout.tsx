@@ -1,0 +1,325 @@
+import { useState, type ReactNode } from 'react';
+import {
+  LayoutDashboard,
+  Users,
+  HeartPulse,
+  Shield,
+  UserCog,
+  Building2,
+  ClipboardList,
+  LogOut,
+  Menu,
+  X,
+  RefreshCw,
+  RotateCcw,
+  Filter,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { canManageUnits, canManageUsers, canViewModule } from '../lib/format';
+import type { NavTab, Unit } from '../types';
+
+interface LayoutProps {
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+  units: Unit[];
+  selectedUnitId: string; // 'ALL' 或特定 unit.id
+  onSelectUnitId: (unitId: string) => void;
+  onRefresh: () => void;
+  onResetDemo?: () => void;
+  refreshing: boolean;
+  children: ReactNode;
+}
+
+export function Layout({
+  activeTab,
+  onSelectTab,
+  units,
+  selectedUnitId,
+  onSelectUnitId,
+  onRefresh,
+  onResetDemo,
+  refreshing,
+  children,
+}: LayoutProps) {
+  const { profile, signOut, isDemoMode } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const showManning = canViewModule(profile, 'manning');
+  const showPersonnel = canViewModule(profile, 'personnel');
+  const showEquipment = canViewModule(profile, 'equipment');
+  const showUsersAdmin = canManageUsers(profile);
+  const showUnitsAdmin = canManageUnits(profile);
+
+  const primaryNav: { id: NavTab; label: string; icon: ReactNode; visible: boolean }[] = [
+    {
+      id: 'overview',
+      label: '綜合戰力總覽',
+      icon: <LayoutDashboard className="w-4 h-4" />,
+      visible: showManning || showPersonnel || showEquipment,
+    },
+    {
+      id: 'manning',
+      label: '單位編現管理',
+      icon: <Users className="w-4 h-4" />,
+      visible: showManning,
+    },
+    {
+      id: 'personnel',
+      label: '現員狀態管理',
+      icon: <HeartPulse className="w-4 h-4" />,
+      visible: showPersonnel,
+    },
+    {
+      id: 'equipment',
+      label: '主戰裝備現況',
+      icon: <Shield className="w-4 h-4" />,
+      visible: showEquipment,
+    },
+  ];
+
+  const adminNav: { id: NavTab; label: string; icon: ReactNode; visible: boolean }[] = [
+    {
+      id: 'admin_users',
+      label: '使用者權限管理',
+      icon: <UserCog className="w-4 h-4" />,
+      visible: showUsersAdmin,
+    },
+    {
+      id: 'admin_units',
+      label: '單位架構管理',
+      icon: <Building2 className="w-4 h-4" />,
+      visible: showUnitsAdmin,
+    },
+    {
+      id: 'audit_logs',
+      label: '系統異動紀錄',
+      icon: <ClipboardList className="w-4 h-4" />,
+      visible: showUsersAdmin,
+    },
+  ];
+
+  const hasAdminNav = adminNav.some((item) => item.visible);
+
+  function handleNavClick(tab: NavTab) {
+    onSelectTab(tab);
+    setMobileMenuOpen(false);
+  }
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full">
+      {/* 系統標頭 */}
+      <div className="px-5 py-5 border-b border-slate-800 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+            <Shield className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-sm font-bold text-white leading-tight">戰力編現面板</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              {isDemoMode ? '離線展示模式' : 'Supabase 雲端同步'}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+          aria-label="關閉選單"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* 導覽選單 */}
+      <nav className="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
+        <div>
+          <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            作戰與編現模組
+          </div>
+          <div className="space-y-1">
+            {primaryNav
+              .filter((item) => item.visible)
+              .map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavClick(item.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                      active
+                        ? 'bg-sky-600 text-white shadow-md shadow-sky-900/30'
+                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                    }`}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+
+        {hasAdminNav && (
+          <div>
+            <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              系統管理後台
+            </div>
+            <div className="space-y-1">
+              {adminNav
+                .filter((item) => item.visible)
+                .map((item) => {
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNavClick(item.id)}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                        active
+                          ? 'bg-sky-600 text-white shadow-md shadow-sky-900/30'
+                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                      }`}
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+      </nav>
+
+      {/* 使用者資訊與登出 */}
+      <div className="p-4 border-t border-slate-800 space-y-3">
+        <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-sm font-semibold text-white truncate">
+              {profile?.display_name || profile?.email}
+            </div>
+            <span
+              className={`shrink-0 text-[11px] px-2 py-0.5 rounded-md border ${
+                profile?.role === 'admin'
+                  ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                  : 'bg-slate-800 text-slate-300 border-slate-700'
+              }`}
+            >
+              {profile?.role === 'admin' ? '管理員' : '一般權限'}
+            </span>
+          </div>
+          {profile?.title && (
+            <div className="text-xs text-slate-400 mt-1 truncate">{profile.title}</div>
+          )}
+          <div className="text-[11px] text-slate-500 mt-0.5 truncate">{profile?.email}</div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-rose-600/90 text-slate-200 hover:text-white text-xs font-medium transition"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          登出系統
+        </button>
+      </div>
+    </div>
+  );
+
+  const showUnitSelector =
+    activeTab === 'overview' ||
+    activeTab === 'manning' ||
+    activeTab === 'personnel' ||
+    activeTab === 'equipment';
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+      {/* 桌機版固定側邊欄 */}
+      <aside className="hidden lg:block w-64 shrink-0 bg-slate-900 border-r border-slate-800 sticky top-0 h-screen">
+        {sidebarContent}
+      </aside>
+
+      {/* 行動版抽屜側邊欄 */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[85vw] bg-slate-900 border-r border-slate-800 h-full z-10">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* 右側主內容區 */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* 頂部工具列 */}
+        <header className="sticky top-0 z-30 bg-slate-950/90 backdrop-blur border-b border-slate-800 px-4 sm:px-6 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white"
+                aria-label="開啟選單"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+
+              {showUnitSelector && (
+                <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5">
+                  <Filter className="w-4 h-4 text-sky-400 shrink-0" />
+                  <label htmlFor="unit-filter" className="text-xs text-slate-400 hidden sm:inline">
+                    檢視單位：
+                  </label>
+                  <select
+                    id="unit-filter"
+                    value={selectedUnitId}
+                    onChange={(e) => onSelectUnitId(e.target.value)}
+                    className="bg-transparent text-sm font-medium text-white focus:outline-none pr-1"
+                  >
+                    {units.length > 1 && <option value="ALL" className="bg-slate-900">全部授權單位（彙總）</option>}
+                    {units.map((u) => (
+                      <option key={u.id} value={u.id} className="bg-slate-900">
+                        [{u.code}] {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {isDemoMode && onResetDemo && (
+                <button
+                  type="button"
+                  onClick={onResetDemo}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-amber-300 transition"
+                  title="還原展示模式的預設範例資料"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">重置範例資料</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-200 transition disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span>重新整理</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
