@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   UserCog,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { fetchAllUsers, updateUserPermissions } from '../lib/dataService';
+import { buildUnitTreeList, getUnitLevelLabel } from '../lib/format';
 import type { Unit, UserProfile } from '../types';
 
 interface AdminUsersPanelProps {
@@ -29,6 +30,7 @@ export function AdminUsersPanel({
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const unitTree = useMemo(() => buildUnitTreeList(units), [units]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -64,6 +66,8 @@ export function AdminUsersPanel({
           can_edit_personnel: true,
           can_view_equipment: true,
           can_edit_equipment: true,
+          can_view_roster: true,
+          can_edit_roster: true,
           can_manage_units: true,
           can_manage_users: true,
         };
@@ -80,6 +84,8 @@ export function AdminUsersPanel({
           can_edit_personnel: false,
           can_view_equipment: true,
           can_edit_equipment: false,
+          can_view_roster: true,
+          can_edit_roster: false,
           can_manage_units: false,
           can_manage_users: false,
         };
@@ -95,6 +101,8 @@ export function AdminUsersPanel({
           can_edit_personnel: true,
           can_view_equipment: false,
           can_edit_equipment: false,
+          can_view_roster: true,
+          can_edit_roster: true,
           can_manage_units: false,
           can_manage_users: false,
         };
@@ -109,6 +117,8 @@ export function AdminUsersPanel({
         can_edit_personnel: false,
         can_view_equipment: true,
         can_edit_equipment: true,
+        can_view_roster: false,
+        can_edit_roster: false,
         can_manage_units: false,
         can_manage_users: false,
       };
@@ -299,6 +309,7 @@ export function AdminUsersPanel({
                           <span className="text-xs text-sky-300">全模組與後台最高權限</span>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
+                            {renderPermTag(u.can_view_roster, u.can_edit_roster, '名冊')}
                             {renderPermTag(u.can_view_manning, u.can_edit_manning, '編現')}
                             {renderPermTag(u.can_view_personnel, u.can_edit_personnel, '現員')}
                             {renderPermTag(u.can_view_equipment, u.can_edit_equipment, '裝備')}
@@ -321,7 +332,12 @@ export function AdminUsersPanel({
                           type="button"
                           onClick={() => {
                             setFeedback(null);
-                            setEditing({ ...u, allowed_unit_ids: [...u.allowed_unit_ids] });
+                            setEditing({
+                              ...u,
+                              can_view_roster: Boolean(u.can_view_roster),
+                              can_edit_roster: Boolean(u.can_edit_roster),
+                              allowed_unit_ids: [...u.allowed_unit_ids],
+                            });
                           }}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 text-slate-200 hover:text-white text-xs font-medium transition"
                         >
@@ -466,45 +482,59 @@ export function AdminUsersPanel({
                     </div>
 
                     {!editing.all_units && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-                        {units.map((u) => {
-                          const checked = editing.allowed_unit_ids.includes(u.id);
-                          return (
-                            <label
-                              key={u.id}
-                              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border cursor-pointer text-xs transition ${
-                                checked
-                                  ? 'bg-sky-500/15 border-sky-500/40 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleUnitPermission(u.id)}
-                                className="accent-sky-500"
-                              />
-                              <span className="font-mono text-slate-400">[{u.code}]</span>
-                              <span className="font-medium">{u.name}</span>
-                            </label>
-                          );
-                        })}
+                      <div className="space-y-2">
+                        <p className="text-[11px] text-sky-300/80">
+                          階層授權提示：勾選上級單位（例如「聯兵一營」或「火力連」）將自動向下繼承其所屬所有連／排／組之名冊與數據存取權限。
+                        </p>
+                        <div className="max-h-56 overflow-y-auto space-y-1 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                          {unitTree.map(({ unit: u, depth }) => {
+                            const checked = editing.allowed_unit_ids.includes(u.id);
+                            return (
+                              <label
+                                key={u.id}
+                                style={{ marginLeft: `${depth * 16}px` }}
+                                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer text-xs transition ${
+                                  checked
+                                    ? 'bg-sky-500/15 border-sky-500/40 text-white'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleUnitPermission(u.id)}
+                                  className="accent-sky-500"
+                                />
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                                  {getUnitLevelLabel(u.level)}
+                                </span>
+                                <span className="font-mono text-slate-400">[{u.code}]</span>
+                                <span className="font-medium">{u.name}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
                   </div>
 
-                  {/* 三大模組細粒度權限矩陣 */}
+                  {/* 四大模組細粒度權限矩陣 */}
                   <div className="space-y-3">
                     <div className="text-sm font-semibold text-white">各內容模組獨立權限</div>
                     <div className="bg-slate-950/70 border border-slate-800 rounded-xl divide-y divide-slate-800">
                       {[
+                        {
+                          label: '單位人員名冊（個人資料、血型、生日、增刪與狀態標記）',
+                          viewKey: 'can_view_roster' as const,
+                          editKey: 'can_edit_roster' as const,
+                        },
                         {
                           label: '單位編現（編制、現員、編現比）',
                           viewKey: 'can_view_manning' as const,
                           editKey: 'can_edit_manning' as const,
                         },
                         {
-                          label: '現員狀態（存活、輕傷、重傷、死亡、失蹤）',
+                          label: '現員狀態（存活、輕傷、重傷、死亡、失蹤與標記同步）',
                           viewKey: 'can_view_personnel' as const,
                           editKey: 'can_edit_personnel' as const,
                         },

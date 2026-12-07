@@ -8,10 +8,14 @@ import {
 } from 'lucide-react';
 import { StatCard } from './StatCard';
 import {
+  buildUnitTreeList,
   calcPercent,
   canViewModule,
   formatPercent,
   getRateTone,
+  getScopedUnits,
+  getUnitFullPath,
+  getUnitLevelLabel,
   sumPersonnelStatus,
 } from '../lib/format';
 import {
@@ -37,11 +41,10 @@ export function OverviewDashboard({
   const showManning = canViewModule(profile, 'manning');
   const showPersonnel = canViewModule(profile, 'personnel');
   const showEquipment = canViewModule(profile, 'equipment');
+  const showRoster = canViewModule(profile, 'roster');
 
-  const scopedUnits =
-    selectedUnitId === 'ALL'
-      ? bundle.units
-      : bundle.units.filter((u) => u.id === selectedUnitId);
+  const scopedUnits = getScopedUnits(bundle.units, selectedUnitId);
+  const scopedTree = buildUnitTreeList(scopedUnits);
   const scopedIds = new Set(scopedUnits.map((u) => u.id));
 
   // 1. 單位編現彙總
@@ -87,11 +90,12 @@ export function OverviewDashboard({
   const totalEqOperational = eqByCategory.reduce((s, c) => s + c.operational, 0);
   const totalEqPct = calcPercent(totalEqOperational, totalEqCount);
 
+  const selectedUnitObj = bundle.units.find((u) => u.id === selectedUnitId);
   const selectedUnitLabel =
     selectedUnitId === 'ALL'
-      ? `全部授權單位（共 ${scopedUnits.length} 個單位）`
-      : scopedUnits[0]
-        ? `[${scopedUnits[0].code}] ${scopedUnits[0].name}`
+      ? `全部授權單位（共 ${scopedUnits.length} 個階層節點）`
+      : selectedUnitObj
+        ? `${getUnitFullPath(bundle.units, selectedUnitObj.id)}（含下級共 ${scopedUnits.length} 個單位）`
         : '未選取單位';
 
   return (
@@ -275,27 +279,50 @@ export function OverviewDashboard({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
-              {scopedUnits.length === 0 ? (
+              {scopedTree.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-5 py-10 text-center text-slate-500">
                     目前沒有可檢視的單位資料
                   </td>
                 </tr>
               ) : (
-                scopedUnits.map((unit) => {
+                scopedTree.map(({ unit, depth }) => {
                   const m = bundle.manning.find((x) => x.unit_id === unit.id);
                   const p = bundle.personnel.find((x) => x.unit_id === unit.id);
                   const eqs = bundle.equipment.filter((x) => x.unit_id === unit.id);
                   const eqTotal = eqs.reduce((s, r) => s + r.total_count, 0);
                   const eqOp = eqs.reduce((s, r) => s + r.operational_count, 0);
+                  const rosterCnt = bundle.roster.filter((r) => r.unit_id === unit.id).length;
                   const mTone = getRateTone(calcPercent(m?.current_count ?? 0, m?.authorized_count ?? 0));
                   const eTone = getRateTone(calcPercent(eqOp, eqTotal));
 
                   return (
                     <tr key={unit.id} className="hover:bg-slate-800/40 transition">
                       <td className="px-5 py-3.5">
-                        <div className="font-medium text-white">{unit.name}</div>
-                        <div className="text-xs text-slate-500 font-mono">{unit.code}</div>
+                        <div
+                          className="flex items-center gap-2"
+                          style={{ paddingLeft: `${depth * 18}px` }}
+                        >
+                          {depth > 0 && <span className="text-slate-600 text-xs">└</span>}
+                          <div>
+                            <div className="font-medium text-white flex items-center gap-1.5">
+                              <span>{unit.name}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                                {getUnitLevelLabel(unit.level)}
+                              </span>
+                              {showRoster && rosterCnt > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => onNavigate('roster')}
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25"
+                                >
+                                  名冊 {rosterCnt} 員
+                                </button>
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-500 font-mono">{unit.code}</div>
+                          </div>
+                        </div>
                       </td>
                       {showManning && (
                         <>

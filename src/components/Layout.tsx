@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
+  UserSquare2,
   Users,
   HeartPulse,
   Shield,
@@ -15,7 +16,7 @@ import {
   Filter,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { canManageUnits, canManageUsers, canViewModule } from '../lib/format';
+import { buildUnitTreeList, canManageUnits, canManageUsers, canViewModule } from '../lib/format';
 import type { NavTab, Unit } from '../types';
 
 interface LayoutProps {
@@ -47,15 +48,24 @@ export function Layout({
   const showManning = canViewModule(profile, 'manning');
   const showPersonnel = canViewModule(profile, 'personnel');
   const showEquipment = canViewModule(profile, 'equipment');
+  const showRoster = canViewModule(profile, 'roster');
   const showUsersAdmin = canManageUsers(profile);
   const showUnitsAdmin = canManageUnits(profile);
+
+  const unitTree = useMemo(() => buildUnitTreeList(units), [units]);
 
   const primaryNav: { id: NavTab; label: string; icon: ReactNode; visible: boolean }[] = [
     {
       id: 'overview',
       label: '綜合戰力總覽',
       icon: <LayoutDashboard className="w-4 h-4" />,
-      visible: showManning || showPersonnel || showEquipment,
+      visible: showManning || showPersonnel || showEquipment || showRoster,
+    },
+    {
+      id: 'roster',
+      label: '單位人員名冊',
+      icon: <UserSquare2 className="w-4 h-4" />,
+      visible: showRoster,
     },
     {
       id: 'manning',
@@ -228,6 +238,7 @@ export function Layout({
 
   const showUnitSelector =
     activeTab === 'overview' ||
+    activeTab === 'roster' ||
     activeTab === 'manning' ||
     activeTab === 'personnel' ||
     activeTab === 'equipment';
@@ -279,10 +290,11 @@ export function Layout({
                     onChange={(e) => onSelectUnitId(e.target.value)}
                     className="bg-transparent text-sm font-medium text-white focus:outline-none pr-1"
                   >
-                    {units.length > 1 && <option value="ALL" className="bg-slate-900">全部授權單位（彙總）</option>}
-                    {units.map((u) => (
-                      <option key={u.id} value={u.id} className="bg-slate-900">
-                        [{u.code}] {u.name}
+                    {units.length > 1 && <option value="ALL" className="bg-slate-900">全部授權單位（階層總覽）</option>}
+                    {unitTree.map((item) => (
+                      <option key={item.unit.id} value={item.unit.id} className="bg-slate-900">
+                        {'　'.repeat(item.depth)}
+                        {item.depth > 0 ? '└ ' : ''}[{item.unit.code}] {item.unit.name}
                       </option>
                     ))}
                   </select>

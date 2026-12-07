@@ -3,11 +3,13 @@ import { Users, Pencil, Save, X, Lock, CheckCircle2, AlertCircle } from 'lucide-
 import { StatCard } from './StatCard';
 import { updateUnitManning } from '../lib/dataService';
 import {
+  buildUnitTreeList,
   calcPercent,
   canEditModule,
   formatDateTime,
   formatPercent,
   getRateTone,
+  getScopedUnits,
 } from '../lib/format';
 import type { DashboardBundle, Unit, UserProfile } from '../types';
 
@@ -31,15 +33,16 @@ export function ManningModule({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const scopedUnits =
-    selectedUnitId === 'ALL'
-      ? bundle.units
-      : bundle.units.filter((u) => u.id === selectedUnitId);
+  const scopedUnits = getScopedUnits(bundle.units, selectedUnitId);
+  const scopedTree = buildUnitTreeList(scopedUnits);
 
-  const rows = scopedUnits.map((unit) => {
+  const rows = scopedTree.map(({ unit, depth }) => {
     const rec = bundle.manning.find((m) => m.unit_id === unit.id);
+    const rosterCount = bundle.roster.filter((r) => r.unit_id === unit.id).length;
     return {
       unit,
+      depth,
+      rosterCount,
       authorized_count: rec?.authorized_count ?? 0,
       current_count: rec?.current_count ?? 0,
       notes: rec?.notes ?? '',
@@ -156,7 +159,7 @@ export function ManningModule({
             <tbody className="divide-y divide-slate-800/80">
               {rows.map((row) => {
                 const isEditing = editingUnitId === row.unit.id;
-                const rowEditable = canEditModule(profile, 'manning', row.unit.id);
+                const rowEditable = canEditModule(profile, 'manning', row.unit.id, bundle.units);
                 const livePct = isEditing
                   ? calcPercent(current, authorized)
                   : calcPercent(row.current_count, row.authorized_count);
@@ -165,8 +168,23 @@ export function ManningModule({
                 return (
                   <tr key={row.unit.id} className={isEditing ? 'bg-sky-950/25' : 'hover:bg-slate-800/40'}>
                     <td className="px-5 py-4">
-                      <div className="font-semibold text-white">{row.unit.name}</div>
-                      <div className="text-xs text-slate-500 font-mono">{row.unit.code}</div>
+                      <div
+                        className="flex items-center gap-2"
+                        style={{ paddingLeft: `${row.depth * 18}px` }}
+                      >
+                        {row.depth > 0 && <span className="text-slate-600 text-xs">└</span>}
+                        <div>
+                          <div className="font-semibold text-white flex items-center gap-1.5">
+                            <span>{row.unit.name}</span>
+                            {row.rosterCount > 0 && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                                名冊同步
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-500 font-mono">{row.unit.code}</div>
+                        </div>
+                      </div>
                     </td>
 
                     <td className="px-4 py-4 text-right tabular-nums">

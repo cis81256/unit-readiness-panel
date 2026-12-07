@@ -1,4 +1,14 @@
-import type { EquipmentCategory, ModuleKey, PersonnelStatus, UserProfile } from '../types';
+import {
+  PERSONNEL_STATES,
+  type EquipmentCategory,
+  type ModuleKey,
+  type PersonnelState,
+  type PersonnelStatus,
+  type RosterMember,
+  type Unit,
+  type UnitLevel,
+  type UserProfile,
+} from '../types';
 
 /** 計算比率 (0 ~ 100+)，分母為 0 時回傳 null */
 export function calcPercent(numerator: number, denominator: number): number | null {
@@ -92,6 +102,27 @@ export function getEquipmentLabel(category: EquipmentCategory): string {
   }
 }
 
+export function getPersonnelStateMeta(state: PersonnelState) {
+  return (
+    PERSONNEL_STATES.find((s) => s.key === state) ?? PERSONNEL_STATES[0]
+  );
+}
+
+export function getUnitLevelLabel(level?: UnitLevel): string {
+  switch (level) {
+    case 'brigade':
+      return '旅級';
+    case 'battalion':
+      return '營級';
+    case 'company':
+      return '連級';
+    case 'platoon':
+      return '排／組';
+    default:
+      return '單位';
+  }
+}
+
 export function getModuleLabel(module: string): string {
   switch (module) {
     case 'manning':
@@ -100,6 +131,8 @@ export function getModuleLabel(module: string): string {
       return '現員狀態';
     case 'equipment':
       return '主戰裝備現況';
+    case 'roster':
+      return '人員名冊';
     case 'units':
       return '單位架構管理';
     case 'users':
@@ -110,7 +143,191 @@ export function getModuleLabel(module: string): string {
 }
 
 // ============================================================================
-// 前端權限判斷輔助函式（與 Supabase RLS 規則保持一致）
+// 多層級單位樹狀結構與遞迴彙總輔助函式（旅 → 營 → 連 → 排／組）
+// ============================================================================
+
+export interface UnitTreeItem {
+  unit: Unit;
+  depth: number;
+  fullPath: string;
+}
+
+/** 將扁平單位陣列依 parent_id 排成前序階層清單（含深度與完整隸屬路徑） */
+export function buildUnitTreeList(units: Unit[]): UnitTreeItem[] {
+  const byId = new Map<string, Unit>();
+  const childrenMap = new Map<string, Unit[]>();
+  const roots: Unit[] = [];
+
+  for (const u of units) {
+    byId.set(u.id, u);
+  }
+  for (const u of units) {
+    if (u.parent_id && byId.has(u.parent_id)) {
+      const list = childrenMap.get(u.parent_id) ?? [];
+      list.push(u);
+      childrenMap.set(u.parent_id, list);
+    } else {
+      roots.push(u);
+    }
+  }
+
+  const sortFn = (a: Unit, b: Unit) =>
+    a.sort_order - b.sort_order || a.code.localeCompare(b.code);
+
+  roots.sort(sortFn);
+  for (const list of childrenMap.values()) {
+    list.sort(sortFn);
+  }
+
+  const result: UnitTreeItem[] = [];
+  const visited = new Set<string>();
+
+  function dfs(node: Unit, depth: number, prefix: string) {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    const path = prefix ? `${prefix} / ${node.name}` : node.name;
+    result.push({ unit: node, depth, fullPath: path });
+    const kids = childrenMap.get(node.id) ?? [];
+    for (const child of kids) {
+      dfs(child, depth + 1, path);
+    }
+  }
+
+  for (const r of roots) {
+    dfs(r, 0, '');
+  }
+
+  // 防呆：若有孤立循環節點仍補入
+  for (const u of units) {
+    if (!visited.has(u.id)) {
+      result.push({ unit: u, depth: 0, fullPath: u.name });
+    }
+  }
+
+  return result;
+}
+
+/** 取得某個單位及其所有下級子單位的 ID 集合（含自身） */
+export function getSubtreeUnitIds(units: Unit[], rootUnitId: string): Set<string> {
+  const childrenMap = new Map<string, string[]>();
+  for (const u of units) {
+    if (u.parent_id) {
+      const list = childrenMap.get(u.parent_id) ?? [];
+      list.push(u.id);
+      childrenMap.set(u.parent_id, list);
+    }
+  }
+  const result = new Set<string>();
+  const queue: string[] = [rootUnitId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (result.has(cur)) continue;
+    result.add(cur);
+    const kids = childrenMap.get(cur) ?? [];
+    for (const k of kids) {
+      if (!result.has(k)) queue.push(k);
+    }
+  }
+  return result;
+}
+
+/** 依目前選擇的單位（'ALL' 或指定單位 ID）取得統計範圍內的所有單位（自動包含下級子單位） */
+export function getScopedUnits(units: Unit[], selectedUnitId: string): Unit[] {
+  if (selectedUnitId === 'ALL') return units;
+  const ids = getSubtreeUnitIds(units, selectedUnitId);
+  return units.filter((u) => ids.has(u.id));
+}
+
+/** 取得單位的完整隸屬名稱（例如：聯兵一營 / 火力連 / 狙擊組） */
+export function getUnitFullPath(units: Unit[], unitId: string): string {
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const parts: string[] = [];
+  let cur = byId.get(unitId);
+  let guard = 0;
+  while (cur && guard < 10) {
+    parts.unshift(cur.name);
+    cur = cur.parent_id ? byId.get(cur.parent_id) : undefined;
+    guard++;
+  }
+  return parts.join(' / ') || '未知單位';
+}
+
+// ============================================================================
+// Google Maps 與 ATAK (CoT XML) 定位整合工具
+// ============================================================================
+
+export function buildGoogleMapsUrl(
+  lat: number | null,
+  lng: number | null,
+  locationName?: string
+): string | null {
+  if (lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)) {
+    return `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  }
+  const trimmed = locationName?.trim();
+  if (trimmed) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`;
+  }
+  return null;
+}
+
+function escapeXml(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * 產生標準 ATAK Cursor-on-Target (CoT) XML 檔案內容，
+ * 可直接匯入 CivTAK / ATAK 於地圖上顯示該員狀態、血型、時間與附記。
+ */
+export function buildAtakCotXml(member: RosterMember, unitFullPath: string): string {
+  const now = new Date();
+  const stale = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const lat = member.latitude ?? 24.892;
+  const lng = member.longitude ?? 121.043;
+  const stateMeta = getPersonnelStateMeta(member.status);
+
+  // 依人員狀態對應 MIL-STD-2525 CoT Type
+  let cotType = 'a-f-G-U-C'; // 我軍單位／正常人員
+  if (member.status === 'minor_injury' || member.status === 'severe_injury') {
+    cotType = 'b-r-f-h-c'; // CASEVAC / 傷患救護點
+  } else if (member.status === 'deceased' || member.status === 'missing') {
+    cotType = 'b-m-p-w'; // 緊急標記點（死亡／失蹤定位）
+  }
+
+  const callsign = `${member.full_name}(${stateMeta.label})`;
+  const remarks = [
+    `單位：${unitFullPath}`,
+    `階級／職務：${member.rank} ${member.duty_title}`,
+    `狀態：${stateMeta.label}`,
+    `時間：${formatDateTime(member.status_changed_at)}`,
+    `血型：${member.blood_type || '未知'}`,
+    `專長：${member.mos_specialty || '—'}`,
+    member.location_name ? `地點：${member.location_name}` : '',
+    member.mgrs ? `MGRS：${member.mgrs}` : '',
+    member.status_notes ? `附記：${member.status_notes}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<event version="2.0" uid="S1-ROSTER-${escapeXml(member.id)}" type="${cotType}" how="h-e" time="${now.toISOString()}" start="${now.toISOString()}" stale="${stale.toISOString()}">
+  <point lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}" hae="0.0" ce="15.0" le="15.0" />
+  <detail>
+    <contact callsign="${escapeXml(callsign)}" />
+    <remarks>${escapeXml(remarks)}</remarks>
+    <__s1_roster status="${escapeXml(member.status)}" blood_type="${escapeXml(member.blood_type || '')}" unit="${escapeXml(unitFullPath)}" />
+  </detail>
+</event>
+`;
+}
+
+// ============================================================================
+// 前端權限判斷輔助函式（支援階層式向下繼承，與 Supabase RLS 保持一致）
 // ============================================================================
 
 export function isAdmin(profile: UserProfile | null): boolean {
@@ -118,17 +335,44 @@ export function isAdmin(profile: UserProfile | null): boolean {
 }
 
 export function canManageUsers(profile: UserProfile | null): boolean {
-  return Boolean(profile && profile.is_active && (profile.role === 'admin' || profile.can_manage_users));
+  return Boolean(
+    profile && profile.is_active && (profile.role === 'admin' || profile.can_manage_users)
+  );
 }
 
 export function canManageUnits(profile: UserProfile | null): boolean {
-  return Boolean(profile && profile.is_active && (profile.role === 'admin' || profile.can_manage_units));
+  return Boolean(
+    profile && profile.is_active && (profile.role === 'admin' || profile.can_manage_units)
+  );
 }
 
-export function canAccessUnit(profile: UserProfile | null, unitId: string): boolean {
+/** 取得使用者（含階層繼承）可存取的所有單位 ID 集合 */
+export function getAccessibleUnitIds(profile: UserProfile | null, allUnits: Unit[]): Set<string> {
+  const set = new Set<string>();
+  if (!profile || !profile.is_active) return set;
+  if (profile.role === 'admin' || profile.all_units) {
+    for (const u of allUnits) set.add(u.id);
+    return set;
+  }
+  for (const allowedId of profile.allowed_unit_ids) {
+    const sub = getSubtreeUnitIds(allUnits, allowedId);
+    for (const id of sub) set.add(id);
+  }
+  return set;
+}
+
+export function canAccessUnit(
+  profile: UserProfile | null,
+  unitId: string,
+  allUnits?: Unit[]
+): boolean {
   if (!profile || !profile.is_active) return false;
   if (profile.role === 'admin' || profile.all_units) return true;
-  return profile.allowed_unit_ids.includes(unitId);
+  if (profile.allowed_unit_ids.includes(unitId)) return true;
+  if (allUnits && allUnits.length > 0) {
+    return getAccessibleUnitIds(profile, allUnits).has(unitId);
+  }
+  return false;
 }
 
 export function canViewModule(profile: UserProfile | null, module: ModuleKey): boolean {
@@ -141,12 +385,24 @@ export function canViewModule(profile: UserProfile | null, module: ModuleKey): b
       return profile.can_view_personnel || profile.can_edit_personnel;
     case 'equipment':
       return profile.can_view_equipment || profile.can_edit_equipment;
+    case 'roster':
+      return (
+        profile.can_view_roster ||
+        profile.can_edit_roster ||
+        profile.can_view_personnel ||
+        profile.can_edit_personnel
+      );
   }
 }
 
-export function canEditModule(profile: UserProfile | null, module: ModuleKey, unitId?: string): boolean {
+export function canEditModule(
+  profile: UserProfile | null,
+  module: ModuleKey,
+  unitId?: string,
+  allUnits?: Unit[]
+): boolean {
   if (!profile || !profile.is_active) return false;
-  if (unitId && !canAccessUnit(profile, unitId)) return false;
+  if (unitId && !canAccessUnit(profile, unitId, allUnits)) return false;
   if (profile.role === 'admin') return true;
   switch (module) {
     case 'manning':
@@ -155,5 +411,7 @@ export function canEditModule(profile: UserProfile | null, module: ModuleKey, un
       return profile.can_edit_personnel;
     case 'equipment':
       return profile.can_edit_equipment;
+    case 'roster':
+      return profile.can_edit_roster;
   }
 }

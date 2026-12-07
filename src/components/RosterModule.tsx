@@ -1,0 +1,1229 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  UserSquare2,
+  Plus,
+  Search,
+  MapPin,
+  Download,
+  Crosshair,
+  Pencil,
+  Trash2,
+  Activity,
+  History,
+  CheckCircle2,
+  AlertCircle,
+  ExternalLink,
+  X,
+  Save,
+  Radio,
+} from 'lucide-react';
+import {
+  createRosterMember,
+  deleteRosterMember,
+  markRosterMemberStatus,
+  updateRosterMemberProfile,
+  type RosterProfileInput,
+} from '../lib/dataService';
+import {
+  buildAtakCotXml,
+  buildGoogleMapsUrl,
+  buildUnitTreeList,
+  canEditModule,
+  formatDateTime,
+  getPersonnelStateMeta,
+  getScopedUnits,
+  getUnitFullPath,
+} from '../lib/format';
+import {
+  BLOOD_TYPES,
+  COMMON_RANKS,
+  PERSONNEL_STATES,
+  type DashboardBundle,
+  type PersonnelState,
+  type RosterMember,
+  type UserProfile,
+} from '../types';
+
+interface RosterModuleProps {
+  profile: UserProfile;
+  bundle: DashboardBundle;
+  selectedUnitId: string;
+  onChanged: () => Promise<void>;
+}
+
+function toLocalDatetimeInput(iso?: string): string {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function RosterModule({
+  profile,
+  bundle,
+  selectedUnitId,
+  onChanged,
+}: RosterModuleProps) {
+  const [subTab, setSubTab] = useState<'list' | 'events'>('list');
+  const [searchText, setSearchText] = useState('');
+  const [statusFilter, setStatusFilter] = useState<PersonnelState | 'ALL'>('ALL');
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // 狀態標記彈窗
+  const [markingMember, setMarkingMember] = useState<RosterMember | null>(null);
+  const [markStatus, setMarkStatus] = useState<PersonnelState>('alive');
+  const [markTime, setMarkTime] = useState('');
+  const [markLocation, setMarkLocation] = useState('');
+  const [markLat, setMarkLat] = useState('');
+  const [markLng, setMarkLng] = useState('');
+  const [markMgrs, setMarkMgrs] = useState('');
+  const [markNotes, setMarkNotes] = useState('');
+  const [locatingGps, setLocatingGps] = useState(false);
+
+  // 新增／編輯名冊個資彈窗
+  const [editingMember, setEditingMember] = useState<RosterMember | 'NEW' | null>(null);
+  const [formState, setFormState] = useState<RosterProfileInput>({
+    unit_id: '',
+    rank: '下士',
+    duty_title: '',
+    full_name: '',
+    mos_specialty: '',
+    blood_type: 'O+',
+    birth_date: '',
+    service_no: '',
+    emergency_contact: '',
+  });
+
+  // 內嵌地圖預覽目標
+  const [mapPreview, setMapPreview] = useState<{
+    title: string;
+    lat: number;
+    lng: number;
+    subtitle: string;
+  } | null>(null);
+
+  const scopedUnits = useMemo(
+    () => getScopedUnits(bundle.units, selectedUnitId),
+    [bundle.units, selectedUnitId]
+  );
+  const scopedIds = useMemo(() => new Set(scopedUnits.map((u) => u.id)), [scopedUnits]);
+  const unitTree = useMemo(() => buildUnitTreeList(bundle.units), [bundle.units]);
+
+  const canEditProfiles = canEditModule(profile, 'roster');
+  const canMarkStatusGlobal =
+    canEditModule(profile, 'roster') || canEditModule(profile, 'personnel');
+
+  const scopedRoster = useMemo(
+    () => bundle.roster.filter((r) => scopedIds.has(r.unit_id)),
+    [bundle.roster, scopedIds]
+  );
+
+  const scopedEvents = useMemo(
+    () => bundle.statusEvents.filter((ev) => scopedIds.has(ev.unit_id)),
+    [bundle.statusEvents, scopedIds]
+  );
+
+  const filteredRoster = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return scopedRoster.filter((m) => {
+      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
+      if (!q) return true;
+      const unitPath = getUnitFullPath(bundle.units, m.unit_id).toLowerCase();
+      return (
+        m.full_name.toLowerCase().includes(q) ||
+        m.rank.toLowerCase().includes(q) ||
+        m.duty_title.toLowerCase().includes(q) ||
+        m.mos_specialty.toLowerCase().includes(q) ||
+        m.service_no.toLowerCase().includes(q) ||
+        m.location_name.toLowerCase().includes(q) ||
+        unitPath.includes(q)
+      );
+    });
+  }, [scopedRoster, statusFilter, searchText, bundle.units]);
+
+  const stateCounts = useMemo(() => {
+    const counts: Record<PersonnelState, number> = {
+      alive: 0,
+      minor_injury: 0,
+      severe_injury: 0,
+      deceased: 0,
+      missing: 0,
+    };
+    for (const m of scopedRoster) {
+      counts[m.status] = (counts[m.status] ?? 0) + 1;
+    }
+    return counts;
+  }, [scopedRoster]);
+
+  function openNewMemberModal() {
+    setFeedback(null);
+    const defaultUnitId =
+      selectedUnitId !== 'ALL' && scopedIds.has(selectedUnitId)
+        ? selectedUnitId
+        : scopedUnits[0]?.id ?? bundle.units[0]?.id ?? '';
+    setFormState({
+      unit_id: defaultUnitId,
+      rank: '下士',
+      duty_title: '',
+      full_name: '',
+      mos_specialty: '',
+      blood_type: 'O+',
+      birth_date: '',
+      service_no: '',
+      emergency_contact: '',
+    });
+    setEditingMember('NEW');
+  }
+
+  function openEditMemberModal(member: RosterMember) {
+    setFeedback(null);
+    setFormState({
+      unit_id: member.unit_id,
+      rank: member.rank,
+      duty_title: member.duty_title,
+      full_name: member.full_name,
+      mos_specialty: member.mos_specialty,
+      blood_type: member.blood_type || '未知',
+      birth_date: member.birth_date || '',
+      service_no: member.service_no || '',
+      emergency_contact: member.emergency_contact || '',
+    });
+    setEditingMember(member);
+  }
+
+  async function handleSaveMemberProfile(e: FormEvent) {
+    e.preventDefault();
+    const targetUnit = bundle.units.find((u) => u.id === formState.unit_id);
+    if (!targetUnit) {
+      setFeedback({ type: 'err', text: '請選擇有效的所屬單位' });
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      if (editingMember === 'NEW') {
+        await createRosterMember(profile, targetUnit, formState);
+        setFeedback({
+          type: 'ok',
+          text: `已新增「${formState.rank} ${formState.full_name}」並自動同步單位現員數據`,
+        });
+      } else if (editingMember) {
+        await updateRosterMemberProfile(
+          profile,
+          targetUnit,
+          editingMember.id,
+          editingMember.unit_id,
+          formState
+        );
+        setFeedback({
+          type: 'ok',
+          text: `已更新「${formState.rank} ${formState.full_name}」基本資料`,
+        });
+      }
+      await onChanged();
+      setEditingMember(null);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '儲存名冊人員失敗',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteMember(member: RosterMember) {
+    const unit = bundle.units.find((u) => u.id === member.unit_id);
+    if (!unit) return;
+    const confirmed = window.confirm(
+      `確定要從名冊移除「${member.rank} ${member.full_name}」嗎？\n移除後將自動重新統計「${unit.name}」的現員狀態。`
+    );
+    if (!confirmed) return;
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await deleteRosterMember(profile, unit, member);
+      await onChanged();
+      setFeedback({ type: 'ok', text: `已移除「${member.full_name}」並同步更新單位數據` });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '移除失敗',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openMarkStatusModal(member: RosterMember) {
+    setFeedback(null);
+    setMarkingMember(member);
+    setMarkStatus(member.status);
+    setMarkTime(toLocalDatetimeInput());
+    setMarkLocation(member.location_name || '');
+    setMarkLat(member.latitude !== null ? String(member.latitude) : '');
+    setMarkLng(member.longitude !== null ? String(member.longitude) : '');
+    setMarkMgrs(member.mgrs || '');
+    setMarkNotes(member.status_notes || '');
+  }
+
+  function handleFillCurrentGps() {
+    if (!navigator.geolocation) {
+      setFeedback({ type: 'err', text: '此瀏覽器不支援 GPS 定位功能' });
+      return;
+    }
+    setLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setMarkLat(pos.coords.latitude.toFixed(6));
+        setMarkLng(pos.coords.longitude.toFixed(6));
+        setLocatingGps(false);
+      },
+      (err) => {
+        setFeedback({ type: 'err', text: `無法取得定位：${err.message}` });
+        setLocatingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  async function handleSubmitMarkStatus(e: FormEvent) {
+    e.preventDefault();
+    if (!markingMember) return;
+    const unit = bundle.units.find((u) => u.id === markingMember.unit_id);
+    if (!unit) return;
+
+    const parsedLat = markLat.trim() === '' ? null : Number(markLat.trim());
+    const parsedLng = markLng.trim() === '' ? null : Number(markLng.trim());
+    if (
+      (parsedLat !== null && (Number.isNaN(parsedLat) || parsedLat < -90 || parsedLat > 90)) ||
+      (parsedLng !== null && (Number.isNaN(parsedLng) || parsedLng < -180 || parsedLng > 180))
+    ) {
+      setFeedback({ type: 'err', text: '請輸入正確的緯度 (-90~90) 與經度 (-180~180)' });
+      return;
+    }
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const isoTime = markTime ? new Date(markTime).toISOString() : new Date().toISOString();
+      await markRosterMemberStatus(profile, unit, markingMember, {
+        status: markStatus,
+        event_time: isoTime,
+        location_name: markLocation,
+        latitude: parsedLat,
+        longitude: parsedLng,
+        mgrs: markMgrs,
+        notes: markNotes,
+      });
+      await onChanged();
+      const label = getPersonnelStateMeta(markStatus).label;
+      setFeedback({
+        type: 'ok',
+        text: `已標記「${markingMember.full_name}」為「${label}」，並自動同步更新「${unit.name}」的現員狀態與總覽數據`,
+      });
+      setMarkingMember(null);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '狀態標記失敗',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleDownloadAtakCot(member: RosterMember) {
+    const unitPath = getUnitFullPath(bundle.units, member.unit_id);
+    const xml = buildAtakCotXml(member, unitPath);
+    const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ATAK-${member.full_name}-${member.status}.cot`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function handleExportCsv() {
+    const headers = [
+      '隸屬單位',
+      '階級',
+      '職務',
+      '姓名',
+      '編制專長',
+      '血型',
+      '生日',
+      '兵籍代號',
+      '緊急聯絡人',
+      '目前狀態',
+      '異動時間',
+      '地點名稱',
+      '緯度',
+      '經度',
+      'MGRS',
+      '附記',
+    ];
+    const rows = filteredRoster.map((m) => [
+      getUnitFullPath(bundle.units, m.unit_id),
+      m.rank,
+      m.duty_title,
+      m.full_name,
+      m.mos_specialty,
+      m.blood_type,
+      m.birth_date,
+      m.service_no,
+      m.emergency_contact,
+      getPersonnelStateMeta(m.status).label,
+      formatDateTime(m.status_changed_at),
+      m.location_name,
+      m.latitude ?? '',
+      m.longitude ?? '',
+      m.mgrs,
+      m.status_notes,
+    ]);
+
+    const csvLines = [headers, ...rows]
+      .map((cols) =>
+        cols
+          .map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`)
+          .join(',')
+      )
+      .join('\r\n');
+
+    // 加入 UTF-8 BOM 確保 Windows Excel 開啟繁體中文不亂碼
+    const blob = new Blob(['\uFEFF' + csvLines], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `單位人員名冊-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* 標頭與主要動作 */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2.5">
+            <UserSquare2 className="w-6 h-6 text-sky-400" />
+            單位人員名冊與狀態標記
+          </h1>
+          <p className="text-sm text-slate-400 mt-1">
+            依授權階層顯示所屬名冊；直接標記個人狀態、時間、座標與附記，系統自動即時同步回現員數據並支援 Google Maps／ATAK 定位
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filteredRoster.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-medium transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            匯出 CSV 名冊
+          </button>
+
+          {canEditProfiles && (
+            <button
+              type="button"
+              onClick={openNewMemberModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition shadow-lg shadow-sky-900/30"
+            >
+              <Plus className="w-4 h-4" />
+              新增名冊人員
+            </button>
+          )}
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+          }`}
+        >
+          {feedback.type === 'ok' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* 狀態快篩統計卡 */}
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('ALL')}
+          className={`text-left rounded-xl border p-3 transition ${
+            statusFilter === 'ALL'
+              ? 'bg-sky-500/15 border-sky-500/50 text-white'
+              : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+          }`}
+        >
+          <div className="text-xs text-slate-400">名冊合計</div>
+          <div className="mt-1 text-xl font-bold tabular-nums">{scopedRoster.length}</div>
+        </button>
+
+        {PERSONNEL_STATES.map((st) => {
+          const active = statusFilter === st.key;
+          return (
+            <button
+              key={st.key}
+              type="button"
+              onClick={() => setStatusFilter(st.key)}
+              className={`text-left rounded-xl border p-3 transition ${
+                active
+                  ? `${st.badgeClass} ring-1 ring-current`
+                  : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs text-slate-300">
+                <span className={`w-2 h-2 rounded-full ${st.dotClass}`} />
+                {st.label}
+              </div>
+              <div className={`mt-1 text-xl font-bold tabular-nums ${st.textClass}`}>
+                {stateCounts[st.key]}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 子頁籤與搜尋列 */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800 self-start">
+          <button
+            type="button"
+            onClick={() => setSubTab('list')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
+              subTab === 'list'
+                ? 'bg-sky-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <UserSquare2 className="w-3.5 h-3.5" />
+            人員名冊（{filteredRoster.length}）
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('events')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
+              subTab === 'events'
+                ? 'bg-sky-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            狀態異動與定位紀錄（{scopedEvents.length}）
+          </button>
+        </div>
+
+        {subTab === 'list' && (
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="搜尋姓名、職務、專長、單位、地點..."
+              className="w-full rounded-xl bg-slate-900 border border-slate-800 pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* 內嵌地圖預覽框（點選任一具座標人員或事件時展開） */}
+      {mapPreview && (
+        <div className="bg-slate-900 border border-sky-500/40 rounded-2xl overflow-hidden">
+          <div className="px-4 py-3 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-semibold text-white flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-sky-400" />
+                位置預覽：{mapPreview.title}
+              </div>
+              <div className="text-xs text-slate-400 mt-0.5">{mapPreview.subtitle}</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={buildGoogleMapsUrl(mapPreview.lat, mapPreview.lng) ?? '#'}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                在 Google Maps 開啟
+              </a>
+              <button
+                type="button"
+                onClick={() => setMapPreview(null)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <iframe
+            title="地點預覽地圖"
+            src={`https://maps.google.com/maps?q=${mapPreview.lat.toFixed(6)},${mapPreview.lng.toFixed(6)}&z=15&output=embed`}
+            className="w-full h-72 border-0 bg-slate-950"
+            loading="lazy"
+          />
+        </div>
+      )}
+
+      {/* 頁籤 1：名冊總表 */}
+      {subTab === 'list' ? (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="px-4 py-3.5 font-medium">單位階層</th>
+                  <th className="px-4 py-3.5 font-medium">階級／職務／姓名</th>
+                  <th className="px-4 py-3.5 font-medium">專長與個人資料</th>
+                  <th className="px-4 py-3.5 font-medium">即時狀態</th>
+                  <th className="px-4 py-3.5 font-medium">時間／地點／附記</th>
+                  <th className="px-4 py-3.5 font-medium text-right">標記與定位</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80">
+                {filteredRoster.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
+                      此單位範圍目前尚未建立名冊資料（或無符合篩選條件之人員）。
+                      {canEditProfiles && ' 可點右上角「新增名冊人員」開始建立並自動同步現員數據。'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRoster.map((m) => {
+                    const st = getPersonnelStateMeta(m.status);
+                    const unitPath = getUnitFullPath(bundle.units, m.unit_id);
+                    const mapsUrl = buildGoogleMapsUrl(m.latitude, m.longitude, m.location_name);
+                    const hasCoords = m.latitude !== null && m.longitude !== null;
+                    const rowCanMark =
+                      canEditModule(profile, 'roster', m.unit_id, bundle.units) ||
+                      canEditModule(profile, 'personnel', m.unit_id, bundle.units);
+                    const rowCanEditProfile = canEditModule(
+                      profile,
+                      'roster',
+                      m.unit_id,
+                      bundle.units
+                    );
+
+                    return (
+                      <tr key={m.id} className="hover:bg-slate-800/40 transition align-top">
+                        <td className="px-4 py-3.5 max-w-[190px]">
+                          <div className="text-xs font-medium text-slate-200 leading-snug">
+                            {unitPath}
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 border border-slate-700">
+                              {m.rank || '—'}
+                            </span>
+                            <span className="font-semibold text-white">{m.full_name}</span>
+                          </div>
+                          <div className="text-xs text-slate-400 mt-1">
+                            {m.duty_title || '未填職務'}
+                            {m.service_no && (
+                              <span className="ml-1.5 font-mono text-slate-500">
+                                #{m.service_no}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3.5">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="text-slate-200">{m.mos_specialty || '未填專長'}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/25 font-mono text-[11px]">
+                              血型 {m.blood_type || '未知'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-1 space-x-2">
+                            <span>生日：{m.birth_date || '—'}</span>
+                            {m.emergency_contact && <span>｜聯絡：{m.emergency_contact}</span>}
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border ${st.badgeClass}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${st.dotClass}`} />
+                            {st.label}
+                          </span>
+                        </td>
+
+                        <td className="px-4 py-3.5 max-w-xs">
+                          <div className="text-[11px] text-slate-400 font-mono">
+                            {formatDateTime(m.status_changed_at)}
+                          </div>
+                          {(m.location_name || hasCoords || m.mgrs) && (
+                            <div className="text-xs text-slate-200 mt-0.5">
+                              {m.location_name || '已標定座標'}
+                              {hasCoords && (
+                                <span className="block text-[11px] text-sky-400/90 font-mono">
+                                  {m.latitude!.toFixed(5)}, {m.longitude!.toFixed(5)}
+                                  {m.mgrs ? ` · ${m.mgrs}` : ''}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {m.status_notes && (
+                            <div className="text-xs text-amber-200/85 mt-1 leading-snug">
+                              附記：{m.status_notes}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                            {rowCanMark && (
+                              <button
+                                type="button"
+                                onClick={() => openMarkStatusModal(m)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium transition"
+                                title="標記個人最新狀態、地點與附記，並自動同步數據"
+                              >
+                                <Activity className="w-3.5 h-3.5" />
+                                標記狀態
+                              </button>
+                            )}
+
+                            {hasCoords ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setMapPreview({
+                                    title: `${m.rank} ${m.full_name}（${st.label}）`,
+                                    lat: m.latitude!,
+                                    lng: m.longitude!,
+                                    subtitle: `${unitPath} · ${m.location_name || ''} · ${formatDateTime(m.status_changed_at)}`,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600/80 text-emerald-300 hover:text-white text-xs transition"
+                                title="檢視 Google 地圖定位"
+                              >
+                                <MapPin className="w-3.5 h-3.5" />
+                                地圖
+                              </button>
+                            ) : mapsUrl ? (
+                              <a
+                                href={mapsUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600/80 text-emerald-300 hover:text-white text-xs transition"
+                                title="以地點名稱搜尋 Google Maps"
+                              >
+                                <MapPin className="w-3.5 h-3.5" />
+                                地圖
+                              </a>
+                            ) : null}
+
+                            {hasCoords && (
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadAtakCot(m)}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-600/80 text-amber-300 hover:text-white text-xs transition"
+                                title="匯出 ATAK CoT XML 地圖標記檔（可直接匯入平板 CivTAK 顯示位置）"
+                              >
+                                <Radio className="w-3.5 h-3.5" />
+                                ATAK
+                              </button>
+                            )}
+
+                            {rowCanEditProfile && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditMemberModal(m)}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                                  title="編輯人員基本資料"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleDeleteMember(m)}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white transition"
+                                  title="從名冊移除"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        /* 頁籤 2：狀態異動歷程與定位紀錄 */
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="px-4 py-3.5 font-medium">事件時間</th>
+                  <th className="px-4 py-3.5 font-medium">單位與人員</th>
+                  <th className="px-4 py-3.5 font-medium">狀態變更</th>
+                  <th className="px-4 py-3.5 font-medium">地點座標</th>
+                  <th className="px-4 py-3.5 font-medium">附記與回報人</th>
+                  <th className="px-4 py-3.5 font-medium text-right">地圖</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80">
+                {scopedEvents.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-10 text-center text-slate-500">
+                      尚無狀態異動歷程紀錄
+                    </td>
+                  </tr>
+                ) : (
+                  scopedEvents.map((ev) => {
+                    const prevMeta = getPersonnelStateMeta(ev.previous_status);
+                    const nextMeta = getPersonnelStateMeta(ev.new_status);
+                    const unitPath = getUnitFullPath(bundle.units, ev.unit_id);
+                    const hasCoords = ev.latitude !== null && ev.longitude !== null;
+
+                    return (
+                      <tr key={ev.id} className="hover:bg-slate-800/40">
+                        <td className="px-4 py-3.5 text-xs font-mono text-slate-400 whitespace-nowrap">
+                          {formatDateTime(ev.event_time)}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-white">{ev.person_name}</div>
+                          <div className="text-xs text-slate-400">{unitPath}</div>
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span className={`text-xs px-2 py-0.5 rounded border ${prevMeta.badgeClass}`}>
+                            {prevMeta.label}
+                          </span>
+                          <span className="mx-1.5 text-slate-500">→</span>
+                          <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${nextMeta.badgeClass}`}>
+                            {nextMeta.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs">
+                          <div className="text-slate-200">{ev.location_name || '—'}</div>
+                          {hasCoords && (
+                            <div className="font-mono text-[11px] text-sky-400">
+                              {ev.latitude!.toFixed(5)}, {ev.longitude!.toFixed(5)}
+                              {ev.mgrs ? ` (${ev.mgrs})` : ''}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs max-w-xs">
+                          <div className="text-slate-200">{ev.notes || '—'}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            回報人：{ev.recorded_by_name || '系統'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          {hasCoords ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMapPreview({
+                                  title: `${ev.person_name}（${nextMeta.label}）`,
+                                  lat: ev.latitude!,
+                                  lng: ev.longitude!,
+                                  subtitle: `${unitPath} · ${ev.location_name} · ${formatDateTime(ev.event_time)}`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs"
+                            >
+                              <MapPin className="w-3.5 h-3.5" />
+                              定位
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-600">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 彈窗 1：標記個人狀態、時間、座標與附記（自動同步單位現員數據） */}
+      {/* ================================================================= */}
+      {markingMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <form
+            onSubmit={handleSubmitMarkStatus}
+            className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl"
+          >
+            <div className="sticky top-0 bg-slate-900 px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  標記人員狀態 — {markingMember.rank} {markingMember.full_name}
+                </h2>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  {getUnitFullPath(bundle.units, markingMember.unit_id)} · 血型{' '}
+                  {markingMember.blood_type || '未知'} · 送出後自動同步更新單位現員統計
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMarkingMember(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {/* 狀態五選一 */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-2">
+                  人員最新狀態 *
+                </label>
+                <div className="grid grid-cols-5 gap-2">
+                  {PERSONNEL_STATES.map((st) => {
+                    const selected = markStatus === st.key;
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => setMarkStatus(st.key)}
+                        className={`py-2.5 rounded-xl border text-xs font-semibold transition ${
+                          selected
+                            ? `${st.badgeClass} ring-2 ring-current`
+                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 紀錄時間 */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  紀錄時間
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={markTime}
+                  onChange={(e) => setMarkTime(e.target.value)}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              {/* 地點與 GPS 座標 */}
+              <div className="space-y-3 bg-slate-950/70 border border-slate-800 rounded-xl p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" />
+                    位置資訊（結合 Google Maps 與 ATAK 座標定位）
+                  </span>
+                  <button
+                    type="button"
+                    disabled={locatingGps}
+                    onClick={handleFillCurrentGps}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 text-xs"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    {locatingGps ? '定位中...' : '抓取目前 GPS'}
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">地點名稱／陣地描述</label>
+                  <input
+                    type="text"
+                    value={markLocation}
+                    onChange={(e) => setMarkLocation(e.target.value)}
+                    placeholder="例如：北側高地 215 號陣地"
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">緯度 (Latitude)</label>
+                    <input
+                      type="text"
+                      value={markLat}
+                      onChange={(e) => setMarkLat(e.target.value)}
+                      placeholder="24.898650"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">經度 (Longitude)</label>
+                    <input
+                      type="text"
+                      value={markLng}
+                      onChange={(e) => setMarkLng(e.target.value)}
+                      placeholder="121.051820"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">MGRS（選填，ATAK對照）</label>
+                    <input
+                      type="text"
+                      value={markMgrs}
+                      onChange={(e) => setMarkMgrs(e.target.value)}
+                      placeholder="51RUQ 03231 54500"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 附記 */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  附記／狀況處置說明
+                </label>
+                <textarea
+                  rows={3}
+                  value={markNotes}
+                  onChange={(e) => setMarkNotes(e.target.value)}
+                  placeholder="例如：遭火力波及、傷勢部位、後送處置或最後通聯時間..."
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-slate-900 px-6 py-4 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setMarkingMember(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {busy ? '同步中...' : '確認標記並同步數據'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 彈窗 2：新增／編輯後台個人名冊基本資料 */}
+      {/* ================================================================= */}
+      {editingMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <form
+            onSubmit={handleSaveMemberProfile}
+            className="w-full max-w-xl max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl"
+          >
+            <div className="sticky top-0 bg-slate-900 px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+              <h2 className="text-base font-bold text-white">
+                {editingMember === 'NEW' ? '新增名冊人員' : `編輯基本資料 — ${editingMember.full_name}`}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">所屬單位 *</label>
+                <select
+                  required
+                  value={formState.unit_id}
+                  onChange={(e) => setFormState({ ...formState, unit_id: e.target.value })}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                >
+                  {unitTree
+                    .filter((item) =>
+                      canEditModule(profile, 'roster', item.unit.id, bundle.units)
+                    )
+                    .map((item) => (
+                      <option key={item.unit.id} value={item.unit.id} className="bg-slate-900">
+                        {'　'.repeat(item.depth)}
+                        {item.depth > 0 ? '└ ' : ''}[{item.unit.code}] {item.unit.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">階級 *</label>
+                  <input
+                    list="rank-options"
+                    required
+                    value={formState.rank}
+                    onChange={(e) => setFormState({ ...formState, rank: e.target.value })}
+                    placeholder="如：上士"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                  <datalist id="rank-options">
+                    {COMMON_RANKS.map((r) => (
+                      <option key={r} value={r} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">職務 *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formState.duty_title}
+                    onChange={(e) => setFormState({ ...formState, duty_title: e.target.value })}
+                    placeholder="如：戰車車長"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">姓名 *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formState.full_name}
+                    onChange={(e) => setFormState({ ...formState, full_name: e.target.value })}
+                    placeholder="如：王寶強"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">編制專長</label>
+                  <input
+                    type="text"
+                    value={formState.mos_specialty}
+                    onChange={(e) => setFormState({ ...formState, mos_specialty: e.target.value })}
+                    placeholder="如：戰車射擊、UAV操作"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">血型</label>
+                  <select
+                    value={formState.blood_type}
+                    onChange={(e) => setFormState({ ...formState, blood_type: e.target.value })}
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                  >
+                    {BLOOD_TYPES.map((bt) => (
+                      <option key={bt} value={bt} className="bg-slate-900">
+                        {bt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">生日</label>
+                  <input
+                    type="date"
+                    value={formState.birth_date}
+                    onChange={(e) => setFormState({ ...formState, birth_date: e.target.value })}
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    兵籍／識別代號（擴充用）
+                  </label>
+                  <input
+                    type="text"
+                    value={formState.service_no}
+                    onChange={(e) => setFormState({ ...formState, service_no: e.target.value })}
+                    placeholder="如：SIM-1003"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    緊急聯絡人／備用個資（擴充用）
+                  </label>
+                  <input
+                    type="text"
+                    value={formState.emergency_contact}
+                    onChange={(e) =>
+                      setFormState({ ...formState, emergency_contact: e.target.value })
+                    }
+                    placeholder="如：王妻 0912-000-103"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
+              {!canMarkStatusGlobal && (
+                <p className="text-xs text-slate-500">
+                  註：新增後預設狀態為「存活」。
+                </p>
+              )}
+            </div>
+
+            <div className="sticky bottom-0 bg-slate-900 px-6 py-4 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setEditingMember(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {busy ? '儲存中...' : '儲存名冊人員'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,26 +1,43 @@
 import { isSupabaseConfigured, supabase } from './supabase';
 import { createInitialDemoStore, type DemoStore } from './demoData';
-import { canAccessUnit, canManageUnits, canManageUsers, canViewModule, formatPercent, getEquipmentLabel } from './format';
+import {
+  canManageUnits,
+  canManageUsers,
+  canViewModule,
+  formatPercent,
+  getAccessibleUnitIds,
+  getEquipmentLabel,
+  getPersonnelStateMeta,
+} from './format';
 import {
   EQUIPMENT_CATEGORIES,
   type AuditLog,
   type DashboardBundle,
   type EquipmentCategory,
   type EquipmentStatus,
+  type PersonnelState,
   type PersonnelStatus,
+  type PersonnelStatusEvent,
+  type RosterMember,
   type Unit,
+  type UnitLevel,
   type UnitManning,
   type UserProfile,
 } from '../types';
 
-const DEMO_STORE_KEY = 'unit_readiness_demo_store_v1';
+const DEMO_STORE_KEY = 'unit_readiness_demo_store_v2';
 
 export function loadDemoStore(): DemoStore {
   try {
     const raw = localStorage.getItem(DEMO_STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DemoStore;
-      if (parsed && Array.isArray(parsed.units) && Array.isArray(parsed.users)) {
+      if (
+        parsed &&
+        Array.isArray(parsed.units) &&
+        Array.isArray(parsed.users) &&
+        Array.isArray(parsed.roster)
+      ) {
         return parsed;
       }
     }
@@ -49,6 +66,39 @@ function genId(): string {
   return `id-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
+/** 離線展示模式：依名冊即時同步更新指定單位之現員狀態與編現現員數 */
+function recalcDemoUnitFromRoster(store: DemoStore, unitId: string, actorId: string): void {
+  const members = store.roster.filter((r) => r.unit_id === unitId);
+  if (members.length === 0) return;
+
+  const ts = new Date().toISOString();
+  const nextStatus: PersonnelStatus = {
+    unit_id: unitId,
+    alive_count: members.filter((m) => m.status === 'alive').length,
+    minor_injury_count: members.filter((m) => m.status === 'minor_injury').length,
+    severe_injury_count: members.filter((m) => m.status === 'severe_injury').length,
+    deceased_count: members.filter((m) => m.status === 'deceased').length,
+    missing_count: members.filter((m) => m.status === 'missing').length,
+    notes: `由單位名冊即時同步（共 ${members.length} 員）`,
+    updated_by: actorId,
+    updated_at: ts,
+  };
+
+  const pIdx = store.personnel.findIndex((p) => p.unit_id === unitId);
+  if (pIdx >= 0) store.personnel[pIdx] = nextStatus;
+  else store.personnel.push(nextStatus);
+
+  const mIdx = store.manning.findIndex((m) => m.unit_id === unitId);
+  if (mIdx >= 0) {
+    store.manning[mIdx] = {
+      ...store.manning[mIdx],
+      current_count: members.length,
+      updated_by: actorId,
+      updated_at: ts,
+    };
+  }
+}
+
 async function appendAuditLog(entry: Omit<AuditLog, 'id' | 'created_at'>): Promise<void> {
   if (isSupabaseConfigured && supabase) {
     await supabase.from('audit_logs').insert({
@@ -69,61 +119,94 @@ async function appendAuditLog(entry: Omit<AuditLog, 'id' | 'created_at'>): Promi
     id: genId(),
     created_at: new Date().toISOString(),
   });
-  store.auditLogs = store.auditLogs.slice(0, 100);
+  store.auditLogs = store.auditLogs.slice(0, 150);
   saveDemoStore(store);
 }
 
 // ============================================================================
-// 讀取儀表板主資料
+// 讀取儀表板主資料（含多層級單位與人員名冊）
 // ============================================================================
 
 export async function fetchDashboardBundle(profile: UserProfile): Promise<DashboardBundle> {
   if (isSupabaseConfigured && supabase) {
-    const [unitsRes, manningRes, personnelRes, equipmentRes] = await Promise.all([
-      supabase.from('units').select('*').order('sort_order', { ascending: true }).order('code', { ascending: true }),
-      canViewModule(profile, 'manning')
-        ? supabase.from('unit_manning').select('*')
-        : Promise.resolve({ data: [] as UnitManning[], error: null }),
-      canViewModule(profile, 'personnel')
-        ? supabase.from('personnel_status').select('*')
-        : Promise.resolve({ data: [] as PersonnelStatus[], error: null }),
-      canViewModule(profile, 'equipment')
-        ? supabase.from('equipment_status').select('*')
-        : Promise.resolve({ data: [] as EquipmentStatus[], error: null }),
-    ]);
+    const canRoster = canViewModule(profile, 'roster');
+    const [unitsRes, manningRes, personnelRes, equipmentRes, rosterRes, eventsRes] =
+      await Promise.all([
+        supabase
+          .from('units')
+          .select('*')
+          .order('sort_order', { ascending: true })
+          .order('code', { ascending: true }),
+        canViewModule(profile, 'manning')
+          ? supabase.from('unit_manning').select('*')
+          : Promise.resolve({ data: [] as UnitManning[], error: null }),
+        canViewModule(profile, 'personnel')
+          ? supabase.from('personnel_status').select('*')
+          : Promise.resolve({ data: [] as PersonnelStatus[], error: null }),
+        canViewModule(profile, 'equipment')
+          ? supabase.from('equipment_status').select('*')
+          : Promise.resolve({ data: [] as EquipmentStatus[], error: null }),
+        canRoster
+          ? supabase
+              .from('personnel_roster')
+              .select('*')
+              .order('unit_id', { ascending: true })
+              .order('created_at', { ascending: true })
+          : Promise.resolve({ data: [] as RosterMember[], error: null }),
+        canRoster
+          ? supabase
+              .from('personnel_status_events')
+              .select('*')
+              .order('event_time', { ascending: false })
+              .limit(120)
+          : Promise.resolve({ data: [] as PersonnelStatusEvent[], error: null }),
+      ]);
 
     if (unitsRes.error) throw new Error(`讀取單位清單失敗：${unitsRes.error.message}`);
     if (manningRes.error) throw new Error(`讀取單位編現失敗：${manningRes.error.message}`);
     if (personnelRes.error) throw new Error(`讀取現員狀態失敗：${personnelRes.error.message}`);
     if (equipmentRes.error) throw new Error(`讀取裝備現況失敗：${equipmentRes.error.message}`);
+    // 兼容尚未執行 v2 migration 的既有資料庫：若名冊表尚未建立則先降級回傳空陣列
+    const rosterData = rosterRes.error ? [] : ((rosterRes.data ?? []) as RosterMember[]);
+    const eventsData = eventsRes.error ? [] : ((eventsRes.data ?? []) as PersonnelStatusEvent[]);
 
     return {
       units: (unitsRes.data ?? []) as Unit[],
       manning: (manningRes.data ?? []) as UnitManning[],
       personnel: (personnelRes.data ?? []) as PersonnelStatus[],
       equipment: (equipmentRes.data ?? []) as EquipmentStatus[],
+      roster: rosterData,
+      statusEvents: eventsData,
     };
   }
 
-  // Demo 模式：嚴格套用與 RLS 相同的權限過濾
+  // Demo 模式：套用與 Supabase 相同的階層式權限繼承過濾
   const store = loadDemoStore();
+  const accessibleIds = getAccessibleUnitIds(profile, store.units);
+
   const visibleUnits =
     canManageUnits(profile) || canManageUsers(profile)
       ? [...store.units]
-      : store.units.filter((u) => canAccessUnit(profile, u.id));
+      : store.units.filter((u) => accessibleIds.has(u.id));
 
   visibleUnits.sort((a, b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code));
 
   return {
     units: visibleUnits,
     manning: canViewModule(profile, 'manning')
-      ? store.manning.filter((m) => canAccessUnit(profile, m.unit_id))
+      ? store.manning.filter((m) => accessibleIds.has(m.unit_id))
       : [],
     personnel: canViewModule(profile, 'personnel')
-      ? store.personnel.filter((p) => canAccessUnit(profile, p.unit_id))
+      ? store.personnel.filter((p) => accessibleIds.has(p.unit_id))
       : [],
     equipment: canViewModule(profile, 'equipment')
-      ? store.equipment.filter((e) => canAccessUnit(profile, e.unit_id))
+      ? store.equipment.filter((e) => accessibleIds.has(e.unit_id))
+      : [],
+    roster: canViewModule(profile, 'roster')
+      ? store.roster.filter((r) => accessibleIds.has(r.unit_id))
+      : [],
+    statusEvents: canViewModule(profile, 'roster')
+      ? store.statusEvents.filter((ev) => accessibleIds.has(ev.unit_id))
       : [],
   };
 }
@@ -181,7 +264,7 @@ export async function updateUnitManning(
 }
 
 // ============================================================================
-// 模組 2：更新現員狀態
+// 模組 2：更新現員狀態（手動模式）
 // ============================================================================
 
 export async function updatePersonnelStatus(
@@ -329,6 +412,292 @@ export async function updateEquipmentBatch(
 }
 
 // ============================================================================
+// 模組 4：單位個人名冊 CRUD 與「標記狀態自動同步數據」
+// ============================================================================
+
+export interface RosterProfileInput {
+  unit_id: string;
+  rank: string;
+  duty_title: string;
+  full_name: string;
+  mos_specialty: string;
+  blood_type: string;
+  birth_date: string;
+  service_no: string;
+  emergency_contact: string;
+}
+
+export async function createRosterMember(
+  actor: UserProfile,
+  unit: Unit,
+  payload: RosterProfileInput
+): Promise<RosterMember> {
+  const fullName = payload.full_name.trim();
+  if (!fullName) throw new Error('請填寫人員姓名');
+
+  const ts = new Date().toISOString();
+  const base = {
+    unit_id: payload.unit_id,
+    rank: payload.rank.trim(),
+    duty_title: payload.duty_title.trim(),
+    full_name: fullName,
+    mos_specialty: payload.mos_specialty.trim(),
+    blood_type: payload.blood_type.trim() || '未知',
+    birth_date: payload.birth_date.trim(),
+    service_no: payload.service_no.trim(),
+    emergency_contact: payload.emergency_contact.trim(),
+    status: 'alive' as PersonnelState,
+    status_changed_at: ts,
+    location_name: '',
+    latitude: null as number | null,
+    longitude: null as number | null,
+    mgrs: '',
+    status_notes: '',
+    updated_by: actor.id,
+  };
+
+  let created: RosterMember;
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('personnel_roster')
+      .insert(base)
+      .select()
+      .single();
+    if (error) throw new Error(`新增名冊人員失敗：${error.message}`);
+    created = data as RosterMember;
+  } else {
+    const store = loadDemoStore();
+    created = {
+      ...base,
+      id: genId(),
+      created_at: ts,
+      updated_at: ts,
+    };
+    store.roster.push(created);
+    recalcDemoUnitFromRoster(store, unit.id, actor.id);
+    saveDemoStore(store);
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'roster',
+    action: '新增名冊人員',
+    unit_id: unit.id,
+    unit_name: unit.name,
+    summary: `新增 ${created.rank} ${created.full_name}（${created.duty_title || '未填職務'}／專長：${created.mos_specialty || '—'}／血型：${created.blood_type}）`,
+  });
+
+  return created;
+}
+
+export async function updateRosterMemberProfile(
+  actor: UserProfile,
+  unit: Unit,
+  memberId: string,
+  previousUnitId: string,
+  payload: RosterProfileInput
+): Promise<void> {
+  const fullName = payload.full_name.trim();
+  if (!fullName) throw new Error('請填寫人員姓名');
+
+  const clean = {
+    unit_id: payload.unit_id,
+    rank: payload.rank.trim(),
+    duty_title: payload.duty_title.trim(),
+    full_name: fullName,
+    mos_specialty: payload.mos_specialty.trim(),
+    blood_type: payload.blood_type.trim() || '未知',
+    birth_date: payload.birth_date.trim(),
+    service_no: payload.service_no.trim(),
+    emergency_contact: payload.emergency_contact.trim(),
+    updated_by: actor.id,
+  };
+
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('personnel_roster')
+      .update(clean)
+      .eq('id', memberId);
+    if (error) throw new Error(`更新人員基本資料失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const idx = store.roster.findIndex((r) => r.id === memberId);
+    if (idx < 0) throw new Error('找不到該人員資料');
+    store.roster[idx] = {
+      ...store.roster[idx],
+      ...clean,
+      updated_at: new Date().toISOString(),
+    };
+    if (previousUnitId !== clean.unit_id) {
+      recalcDemoUnitFromRoster(store, previousUnitId, actor.id);
+    }
+    recalcDemoUnitFromRoster(store, clean.unit_id, actor.id);
+    saveDemoStore(store);
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'roster',
+    action: '更新名冊個資',
+    unit_id: unit.id,
+    unit_name: unit.name,
+    summary: `更新 ${clean.rank} ${clean.full_name}（職務：${clean.duty_title || '—'}／血型：${clean.blood_type}）`,
+  });
+}
+
+export async function deleteRosterMember(
+  actor: UserProfile,
+  unit: Unit,
+  member: RosterMember
+): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('personnel_roster')
+      .delete()
+      .eq('id', member.id);
+    if (error) throw new Error(`刪除名冊人員失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    store.roster = store.roster.filter((r) => r.id !== member.id);
+    store.statusEvents = store.statusEvents.filter((e) => e.roster_id !== member.id);
+    recalcDemoUnitFromRoster(store, member.unit_id, actor.id);
+    saveDemoStore(store);
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'roster',
+    action: '移除名冊人員',
+    unit_id: unit.id,
+    unit_name: unit.name,
+    summary: `移除 ${member.rank} ${member.full_name}`,
+  });
+}
+
+export interface MarkStatusPayload {
+  status: PersonnelState;
+  event_time: string; // ISO string
+  location_name: string;
+  latitude: number | null;
+  longitude: number | null;
+  mgrs: string;
+  notes: string;
+}
+
+/**
+ * 標記個人狀態（例如：王寶強 → 死亡，紀錄時間、經緯度座標／地點、附記），
+ * 寫入名冊與狀態異動歷程，並自動同步回單位「現員狀態」與「單位編現」。
+ */
+export async function markRosterMemberStatus(
+  actor: UserProfile,
+  unit: Unit,
+  member: RosterMember,
+  payload: MarkStatusPayload
+): Promise<void> {
+  const eventTime = payload.event_time || new Date().toISOString();
+  const locName = payload.location_name.trim();
+  const mgrs = payload.mgrs.trim();
+  const notes = payload.notes.trim();
+  const lat = payload.latitude !== null && Number.isFinite(payload.latitude) ? payload.latitude : null;
+  const lng = payload.longitude !== null && Number.isFinite(payload.longitude) ? payload.longitude : null;
+  const actorName = actor.display_name || actor.email;
+
+  if (isSupabaseConfigured && supabase) {
+    const { error: updErr } = await supabase
+      .from('personnel_roster')
+      .update({
+        status: payload.status,
+        status_changed_at: eventTime,
+        location_name: locName,
+        latitude: lat,
+        longitude: lng,
+        mgrs,
+        status_notes: notes,
+        updated_by: actor.id,
+      })
+      .eq('id', member.id);
+    if (updErr) throw new Error(`標記人員狀態失敗：${updErr.message}`);
+
+    const { error: evtErr } = await supabase.from('personnel_status_events').insert({
+      roster_id: member.id,
+      unit_id: member.unit_id,
+      person_name: member.full_name,
+      previous_status: member.status,
+      new_status: payload.status,
+      event_time: eventTime,
+      location_name: locName,
+      latitude: lat,
+      longitude: lng,
+      mgrs,
+      notes,
+      recorded_by: actor.id,
+      recorded_by_name: actorName,
+    });
+    if (evtErr) {
+      console.warn('寫入狀態歷程表失敗：', evtErr.message);
+    }
+  } else {
+    const store = loadDemoStore();
+    const idx = store.roster.findIndex((r) => r.id === member.id);
+    if (idx < 0) throw new Error('找不到指定名冊人員');
+
+    const prevStatus = store.roster[idx].status;
+    store.roster[idx] = {
+      ...store.roster[idx],
+      status: payload.status,
+      status_changed_at: eventTime,
+      location_name: locName,
+      latitude: lat,
+      longitude: lng,
+      mgrs,
+      status_notes: notes,
+      updated_by: actor.id,
+      updated_at: new Date().toISOString(),
+    };
+
+    store.statusEvents.unshift({
+      id: genId(),
+      roster_id: member.id,
+      unit_id: member.unit_id,
+      person_name: member.full_name,
+      previous_status: prevStatus,
+      new_status: payload.status,
+      event_time: eventTime,
+      location_name: locName,
+      latitude: lat,
+      longitude: lng,
+      mgrs,
+      notes,
+      recorded_by: actor.id,
+      recorded_by_name: actorName,
+      created_at: new Date().toISOString(),
+    });
+    store.statusEvents = store.statusEvents.slice(0, 200);
+
+    recalcDemoUnitFromRoster(store, member.unit_id, actor.id);
+    saveDemoStore(store);
+  }
+
+  const prevLabel = getPersonnelStateMeta(member.status).label;
+  const nextLabel = getPersonnelStateMeta(payload.status).label;
+  const coordStr =
+    lat !== null && lng !== null ? ` (${lat.toFixed(5)}, ${lng.toFixed(5)})` : '';
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actorName,
+    module: 'roster',
+    action: '標記人員狀態',
+    unit_id: unit.id,
+    unit_name: unit.name,
+    summary: `${member.rank} ${member.full_name}：${prevLabel} → ${nextLabel}${locName || coordStr ? `｜地點：${locName}${coordStr}` : ''}${notes ? `｜附記：${notes}` : ''}`,
+  });
+}
+
+// ============================================================================
 // 後台：使用者權限管理
 // ============================================================================
 
@@ -365,6 +734,8 @@ export async function updateUserPermissions(
         can_edit_personnel: target.can_edit_personnel,
         can_view_equipment: target.can_view_equipment,
         can_edit_equipment: target.can_edit_equipment,
+        can_view_roster: target.can_view_roster,
+        can_edit_roster: target.can_edit_roster,
         can_manage_units: target.can_manage_units,
         can_manage_users: target.can_manage_users,
       })
@@ -401,7 +772,14 @@ export async function updateUserPermissions(
 
 export async function createUnit(
   actor: UserProfile,
-  payload: { code: string; name: string; parent_id: string | null; description: string; sort_order: number }
+  payload: {
+    code: string;
+    name: string;
+    level: UnitLevel;
+    parent_id: string | null;
+    description: string;
+    sort_order: number;
+  }
 ): Promise<Unit> {
   const cleanCode = payload.code.trim().toUpperCase();
   const cleanName = payload.name.trim();
@@ -417,6 +795,7 @@ export async function createUnit(
       .insert({
         code: cleanCode,
         name: cleanName,
+        level: payload.level,
         parent_id: payload.parent_id || null,
         description: payload.description.trim(),
         sort_order: Number.isFinite(payload.sort_order) ? payload.sort_order : 0,
@@ -435,6 +814,7 @@ export async function createUnit(
       id: genId(),
       code: cleanCode,
       name: cleanName,
+      level: payload.level,
       parent_id: payload.parent_id || null,
       description: payload.description.trim(),
       sort_order: Number.isFinite(payload.sort_order) ? payload.sort_order : store.units.length + 1,
@@ -489,10 +869,7 @@ export async function createUnit(
   return createdUnit;
 }
 
-export async function updateUnit(
-  actor: UserProfile,
-  unit: Unit
-): Promise<void> {
+export async function updateUnit(actor: UserProfile, unit: Unit): Promise<void> {
   const cleanCode = unit.code.trim().toUpperCase();
   const cleanName = unit.name.trim();
   if (!cleanCode || !cleanName) {
@@ -505,6 +882,7 @@ export async function updateUnit(
       .update({
         code: cleanCode,
         name: cleanName,
+        level: unit.level ?? 'company',
         parent_id: unit.parent_id || null,
         description: unit.description.trim(),
         sort_order: unit.sort_order,
@@ -549,7 +927,8 @@ export async function deleteUnit(actor: UserProfile, unit: Unit): Promise<void> 
     store.manning = store.manning.filter((m) => m.unit_id !== unit.id);
     store.personnel = store.personnel.filter((p) => p.unit_id !== unit.id);
     store.equipment = store.equipment.filter((e) => e.unit_id !== unit.id);
-    // 清理使用者權限中的單位參考
+    store.roster = store.roster.filter((r) => r.unit_id !== unit.id);
+    store.statusEvents = store.statusEvents.filter((ev) => ev.unit_id !== unit.id);
     store.users = store.users.map((u) => ({
       ...u,
       allowed_unit_ids: u.allowed_unit_ids.filter((id) => id !== unit.id),
@@ -564,7 +943,7 @@ export async function deleteUnit(actor: UserProfile, unit: Unit): Promise<void> 
     action: '刪除單位',
     unit_id: null,
     unit_name: unit.name,
-    summary: `刪除單位 [${unit.code}] ${unit.name} 及其所屬編現與裝備資料`,
+    summary: `刪除單位 [${unit.code}] ${unit.name} 及其所屬編現、名冊與裝備資料`,
   });
 }
 
@@ -578,7 +957,7 @@ export async function fetchAuditLogs(): Promise<AuditLog[]> {
       .from('audit_logs')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(100);
+      .limit(120);
     if (error) throw new Error(`讀取異動紀錄失敗：${error.message}`);
     return (data ?? []) as AuditLog[];
   }

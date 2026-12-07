@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { Shield, Pencil, Save, X, Lock, CheckCircle2, AlertCircle } from 'lucide-react';
 import { updateEquipmentBatch } from '../lib/dataService';
 import {
+  buildUnitTreeList,
   calcPercent,
   canEditModule,
   formatDateTime,
   formatPercent,
   getRateTone,
+  getScopedUnits,
+  getUnitFullPath,
 } from '../lib/format';
 import {
   EQUIPMENT_CATEGORIES,
@@ -39,10 +42,8 @@ export function EquipmentModule({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const scopedUnits =
-    selectedUnitId === 'ALL'
-      ? bundle.units
-      : bundle.units.filter((u) => u.id === selectedUnitId);
+  const scopedUnits = getScopedUnits(bundle.units, selectedUnitId);
+  const scopedTree = buildUnitTreeList(scopedUnits);
   const scopedIds = new Set(scopedUnits.map((u) => u.id));
   const editable = canEditModule(profile, 'equipment');
 
@@ -219,9 +220,9 @@ export function EquipmentModule({
 
       {/* 各單位裝備明細卡片清單 */}
       <div className="space-y-4">
-        {scopedUnits.map((unit) => {
+        {scopedTree.map(({ unit }) => {
           const isEditing = editingUnitId === unit.id && draft !== null;
-          const rowEditable = canEditModule(profile, 'equipment', unit.id);
+          const rowEditable = canEditModule(profile, 'equipment', unit.id, bundle.units);
           const unitRows = EQUIPMENT_CATEGORIES.map((cat) => {
             const found = bundle.equipment.find(
               (e) => e.unit_id === unit.id && e.category === cat.key
@@ -261,7 +262,9 @@ export function EquipmentModule({
                 <div className="flex items-center gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-base font-semibold text-white">{unit.name}</h3>
+                      <h3 className="text-base font-semibold text-white">
+                        {getUnitFullPath(bundle.units, unit.id)}
+                      </h3>
                       <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">
                         {unit.code}
                       </span>

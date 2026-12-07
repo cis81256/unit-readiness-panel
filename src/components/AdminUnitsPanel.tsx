@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   Building2,
   Plus,
@@ -10,7 +10,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { createUnit, deleteUnit, updateUnit } from '../lib/dataService';
-import type { Unit, UserProfile } from '../types';
+import { buildUnitTreeList, getUnitLevelLabel } from '../lib/format';
+import type { Unit, UnitLevel, UserProfile } from '../types';
 
 interface AdminUnitsPanelProps {
   currentUser: UserProfile;
@@ -25,12 +26,15 @@ export function AdminUnitsPanel({
 }: AdminUnitsPanelProps) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [level, setLevel] = useState<UnitLevel>('company');
   const [parentId, setParentId] = useState<string>('');
   const [description, setDescription] = useState('');
   const [sortOrder, setSortOrder] = useState<number>(units.length + 1);
   const [editingUnit, setEditingUnit] = useState<Unit | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const unitTree = useMemo(() => buildUnitTreeList(units), [units]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -40,6 +44,7 @@ export function AdminUnitsPanel({
       await createUnit(currentUser, {
         code,
         name,
+        level,
         parent_id: parentId || null,
         description,
         sort_order: sortOrder,
@@ -141,7 +146,7 @@ export function AdminUnitsPanel({
           新增單位
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           <div>
             <label className="block text-xs text-slate-400 mb-1">單位代號 *</label>
             <input
@@ -149,7 +154,7 @@ export function AdminUnitsPanel({
               required
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="例如：TK2"
+              placeholder="例如：CAB1-TK3"
               className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white font-mono uppercase focus:outline-none focus:border-sky-500"
             />
           </div>
@@ -160,9 +165,22 @@ export function AdminUnitsPanel({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="例如：戰車第二連"
+              placeholder="例如：戰車三連"
               className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
             />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">階層層級</label>
+            <select
+              value={level}
+              onChange={(e) => setLevel(e.target.value as UnitLevel)}
+              className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+            >
+              <option value="brigade">旅級</option>
+              <option value="battalion">營級</option>
+              <option value="company">連級</option>
+              <option value="platoon">排／組</option>
+            </select>
           </div>
           <div>
             <label className="block text-xs text-slate-400 mb-1">上級單位（選填）</label>
@@ -172,9 +190,9 @@ export function AdminUnitsPanel({
               className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
             >
               <option value="">無（頂層單位）</option>
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  [{u.code}] {u.name}
+              {unitTree.map((item) => (
+                <option key={item.unit.id} value={item.unit.id}>
+                  {'　'.repeat(item.depth)}[{item.unit.code}] {item.unit.name}
                 </option>
               ))}
             </select>
@@ -227,7 +245,7 @@ export function AdminUnitsPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
-              {units.map((u) => {
+              {unitTree.map(({ unit: u, depth }) => {
                 const isEditing = editingUnit?.id === u.id;
                 const parent = units.find((p) => p.id === u.parent_id);
 
@@ -259,7 +277,7 @@ export function AdminUnitsPanel({
                           onChange={(e) =>
                             setEditingUnit({ ...editingUnit, code: e.target.value.toUpperCase() })
                           }
-                          className="w-24 rounded-lg bg-slate-950 border border-sky-500/60 px-2 py-1 text-white uppercase"
+                          className="w-28 rounded-lg bg-slate-950 border border-sky-500/60 px-2 py-1 text-white uppercase"
                         />
                       ) : (
                         u.code
@@ -268,16 +286,39 @@ export function AdminUnitsPanel({
 
                     <td className="px-4 py-3.5 font-semibold text-white">
                       {isEditing ? (
-                        <input
-                          type="text"
-                          value={editingUnit.name}
-                          onChange={(e) =>
-                            setEditingUnit({ ...editingUnit, name: e.target.value })
-                          }
-                          className="w-40 rounded-lg bg-slate-950 border border-sky-500/60 px-2 py-1 text-white"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={editingUnit.name}
+                            onChange={(e) =>
+                              setEditingUnit({ ...editingUnit, name: e.target.value })
+                            }
+                            className="w-36 rounded-lg bg-slate-950 border border-sky-500/60 px-2 py-1 text-white"
+                          />
+                          <select
+                            value={editingUnit.level ?? 'company'}
+                            onChange={(e) =>
+                              setEditingUnit({
+                                ...editingUnit,
+                                level: e.target.value as UnitLevel,
+                              })
+                            }
+                            className="rounded-lg bg-slate-950 border border-slate-700 px-1.5 py-1 text-xs text-white"
+                          >
+                            <option value="brigade">旅級</option>
+                            <option value="battalion">營級</option>
+                            <option value="company">連級</option>
+                            <option value="platoon">排／組</option>
+                          </select>
+                        </div>
                       ) : (
-                        u.name
+                        <div className="flex items-center gap-1.5" style={{ paddingLeft: `${depth * 18}px` }}>
+                          {depth > 0 && <span className="text-slate-600 text-xs">└</span>}
+                          <span>{u.name}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-normal">
+                            {getUnitLevelLabel(u.level)}
+                          </span>
+                        </div>
                       )}
                     </td>
 

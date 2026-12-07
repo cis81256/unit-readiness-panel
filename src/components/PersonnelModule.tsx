@@ -8,13 +8,16 @@ import {
   CheckCircle2,
   AlertCircle,
   AlertTriangle,
+  UserSquare2,
 } from 'lucide-react';
 import { updatePersonnelStatus } from '../lib/dataService';
 import {
+  buildUnitTreeList,
   canEditModule,
   canViewModule,
   formatDateTime,
   formatPercent,
+  getScopedUnits,
   sumPersonnelStatus,
 } from '../lib/format';
 import type { DashboardBundle, PersonnelStatus, Unit, UserProfile } from '../types';
@@ -24,6 +27,7 @@ interface PersonnelModuleProps {
   bundle: DashboardBundle;
   selectedUnitId: string;
   onChanged: () => Promise<void>;
+  onJumpToRoster?: (unitId: string) => void;
 }
 
 interface EditDraft {
@@ -40,6 +44,7 @@ export function PersonnelModule({
   bundle,
   selectedUnitId,
   onChanged,
+  onJumpToRoster,
 }: PersonnelModuleProps) {
   const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft>({
@@ -53,19 +58,20 @@ export function PersonnelModule({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const scopedUnits =
-    selectedUnitId === 'ALL'
-      ? bundle.units
-      : bundle.units.filter((u) => u.id === selectedUnitId);
+  const scopedUnits = getScopedUnits(bundle.units, selectedUnitId);
+  const scopedTree = buildUnitTreeList(scopedUnits);
 
   const showManningCheck = canViewModule(profile, 'manning');
   const editable = canEditModule(profile, 'personnel');
 
-  const rows = scopedUnits.map((unit) => {
+  const rows = scopedTree.map(({ unit, depth }) => {
     const rec = bundle.personnel.find((p) => p.unit_id === unit.id);
     const manningRec = bundle.manning.find((m) => m.unit_id === unit.id);
+    const rosterCount = bundle.roster.filter((r) => r.unit_id === unit.id).length;
     return {
       unit,
+      depth,
+      rosterCount,
       status:
         rec ??
         ({
@@ -235,9 +241,9 @@ export function PersonnelModule({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
-              {rows.map(({ unit, status, currentManning }) => {
+              {rows.map(({ unit, depth, rosterCount, status, currentManning }) => {
                 const isEditing = editingUnitId === unit.id;
-                const rowEditable = canEditModule(profile, 'personnel', unit.id);
+                const rowEditable = canEditModule(profile, 'personnel', unit.id, bundle.units);
                 const rowSum = isEditing
                   ? draft.alive_count +
                     draft.minor_injury_count +
@@ -251,9 +257,24 @@ export function PersonnelModule({
                 return (
                   <tr key={unit.id} className={isEditing ? 'bg-sky-950/25' : 'hover:bg-slate-800/40'}>
                     <td className="px-5 py-4">
-                      <div className="font-semibold text-white">{unit.name}</div>
-                      <div className="text-xs text-slate-500 font-mono">
-                        {unit.code} · {formatDateTime(status.updated_at)}
+                      <div
+                        className="flex items-center gap-2"
+                        style={{ paddingLeft: `${depth * 18}px` }}
+                      >
+                        {depth > 0 && <span className="text-slate-600 text-xs">└</span>}
+                        <div>
+                          <div className="font-semibold text-white flex items-center gap-1.5">
+                            <span>{unit.name}</span>
+                            {rosterCount > 0 && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                名冊自動同步 ({rosterCount}員)
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-500 font-mono">
+                            {unit.code} · {formatDateTime(status.updated_at)}
+                          </div>
+                        </div>
                       </div>
                     </td>
 
@@ -335,6 +356,15 @@ export function PersonnelModule({
                             取消
                           </button>
                         </div>
+                      ) : rosterCount > 0 && onJumpToRoster ? (
+                        <button
+                          type="button"
+                          onClick={() => onJumpToRoster(unit.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white border border-sky-500/30 text-xs font-medium transition"
+                        >
+                          <UserSquare2 className="w-3.5 h-3.5" />
+                          前往名冊標記
+                        </button>
                       ) : rowEditable ? (
                         <button
                           type="button"

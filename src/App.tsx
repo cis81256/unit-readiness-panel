@@ -5,6 +5,7 @@ import { LoginPage } from './components/LoginPage';
 import { PendingApproval } from './components/PendingApproval';
 import { Layout } from './components/Layout';
 import { OverviewDashboard } from './components/OverviewDashboard';
+import { RosterModule } from './components/RosterModule';
 import { ManningModule } from './components/ManningModule';
 import { PersonnelModule } from './components/PersonnelModule';
 import { EquipmentModule } from './components/EquipmentModule';
@@ -19,7 +20,8 @@ function getFirstAllowedTab(profile: UserProfile): NavTab | null {
   if (
     canViewModule(profile, 'manning') ||
     canViewModule(profile, 'personnel') ||
-    canViewModule(profile, 'equipment')
+    canViewModule(profile, 'equipment') ||
+    canViewModule(profile, 'roster')
   ) {
     return 'overview';
   }
@@ -34,8 +36,11 @@ function isTabAllowed(profile: UserProfile, tab: NavTab): boolean {
       return (
         canViewModule(profile, 'manning') ||
         canViewModule(profile, 'personnel') ||
-        canViewModule(profile, 'equipment')
+        canViewModule(profile, 'equipment') ||
+        canViewModule(profile, 'roster')
       );
+    case 'roster':
+      return canViewModule(profile, 'roster');
     case 'manning':
       return canViewModule(profile, 'manning');
     case 'personnel':
@@ -59,6 +64,8 @@ function AuthenticatedWorkspace() {
     manning: [],
     personnel: [],
     equipment: [],
+    roster: [],
+    statusEvents: [],
   });
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -159,6 +166,15 @@ function AuthenticatedWorkspace() {
             />
           )}
 
+          {activeTab === 'roster' && isTabAllowed(profile, 'roster') && (
+            <RosterModule
+              profile={profile}
+              bundle={bundle}
+              selectedUnitId={selectedUnitId}
+              onChanged={loadData}
+            />
+          )}
+
           {activeTab === 'manning' && isTabAllowed(profile, 'manning') && (
             <ManningModule
               profile={profile}
@@ -174,6 +190,10 @@ function AuthenticatedWorkspace() {
               bundle={bundle}
               selectedUnitId={selectedUnitId}
               onChanged={loadData}
+              onJumpToRoster={(unitId) => {
+                setSelectedUnitId(unitId);
+                setActiveTab('roster');
+              }}
             />
           )}
 

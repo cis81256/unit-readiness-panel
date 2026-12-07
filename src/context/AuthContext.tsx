@@ -206,6 +206,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         can_edit_personnel: false,
         can_view_equipment: false,
         can_edit_equipment: false,
+        can_view_roster: false,
+        can_edit_roster: false,
         can_manage_units: false,
         can_manage_users: false,
         created_at: ts,
