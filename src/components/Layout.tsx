@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
   UserSquare2,
+  FileCheck2,
   Users,
   HeartPulse,
   Shield,
@@ -49,6 +50,7 @@ export function Layout({
   const showPersonnel = canViewModule(profile, 'personnel');
   const showEquipment = canViewModule(profile, 'equipment');
   const showRoster = canViewModule(profile, 'roster');
+  const showMortuary = canViewModule(profile, 'mortuary');
   const showUsersAdmin = canManageUsers(profile);
   const showUnitsAdmin = canManageUnits(profile);
 
@@ -73,13 +75,19 @@ export function Layout({
       id: 'overview',
       label: '綜合戰力總覽',
       icon: <LayoutDashboard className="w-4 h-4" />,
-      visible: showManning || showPersonnel || showEquipment || showRoster,
+      visible: showManning || showPersonnel || showEquipment || showRoster || showMortuary,
     },
     {
       id: 'roster',
       label: '單位人員名冊',
       icon: <UserSquare2 className="w-4 h-4" />,
       visible: showRoster,
+    },
+    {
+      id: 'mortuary',
+      label: '軍墓勤務管制',
+      icon: <FileCheck2 className="w-4 h-4" />,
+      visible: showMortuary,
     },
     {
       id: 'manning',
@@ -253,6 +261,7 @@ export function Layout({
   const showUnitSelector =
     activeTab === 'overview' ||
     activeTab === 'roster' ||
+    activeTab === 'mortuary' ||
     activeTab === 'manning' ||
     activeTab === 'personnel' ||
     activeTab === 'equipment';

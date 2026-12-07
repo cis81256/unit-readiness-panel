@@ -1,7 +1,12 @@
 import {
+  FACILITY_TIERS,
+  MORTUARY_STAGES,
   PERSONNEL_STATES,
   type EquipmentCategory,
+  type FacilityTier,
   type ModuleKey,
+  type MortuaryCase,
+  type MortuaryStage,
   type PersonnelState,
   type PersonnelStatus,
   type RosterMember,
@@ -125,6 +130,65 @@ export function getUnitLevelLabel(level?: UnitLevel): string {
   }
 }
 
+export function getMortuaryStageMeta(stage: MortuaryStage) {
+  return MORTUARY_STAGES.find((s) => s.key === stage) ?? MORTUARY_STAGES[0];
+}
+
+export function getFacilityTierMeta(tier: FacilityTier) {
+  return FACILITY_TIERS.find((t) => t.key === tier) ?? FACILITY_TIERS[0];
+}
+
+/** 計算距離陣亡／立案時間已歷時多少小時（用於 18h 預警 / 24h 防疫紅警） */
+export function getElapsedHours(iso?: string | null): number {
+  if (!iso) return 0;
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return 0;
+  return Math.max(0, (Date.now() - ts) / 3600000);
+}
+
+/** 產生單一軍墓案件之 ATAK CoT XML（支援陣亡點位、未帶離搜尋點、臨時埋葬墓位） */
+export function buildMortuaryCaseCotXml(c: MortuaryCase, unitFullPath: string): string {
+  const now = new Date();
+  const stale = new Date(now.getTime() + 48 * 60 * 60 * 1000);
+  const useBurial = c.stage === 'temp_burial' && c.burial_lat !== null && c.burial_lng !== null;
+  const lat = useBurial ? c.burial_lat! : (c.death_lat ?? 24.892);
+  const lng = useBurial ? c.burial_lng! : (c.death_lng ?? 121.043);
+  const stageMeta = getMortuaryStageMeta(c.stage);
+
+  const callsign = useBurial
+    ? `臨時墓位-${c.person_name}(${c.case_no})`
+    : c.stage === 'unrecovered'
+      ? `待搜尋-${c.person_name}(${c.case_no})`
+      : `軍墓點交-${c.person_name}(${c.case_no})`;
+
+  const remarks = [
+    `點交單號：${c.case_no}`,
+    `狀態：${stageMeta.label}`,
+    `單位：${unitFullPath}`,
+    `級職姓名：${c.rank} ${c.person_name}`,
+    `兵籍號：${c.service_no || '—'}`,
+    `陣亡時間：${formatDateTime(c.death_time)}`,
+    c.death_location ? `陣亡地點：${c.death_location}` : '',
+    c.belongings_bag_no ? `遺物封口袋：${c.belongings_bag_no}` : '',
+    useBurial && c.burial_approved_by ? `旅長核定埋葬：${c.burial_approved_by}` : '',
+    useBurial && c.burial_map_notes ? `墓位說明：${c.burial_map_notes}` : '',
+    c.notes ? `備註：${c.notes}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<event version="2.0" uid="S1-MORTUARY-${escapeXml(c.id)}" type="b-m-p-w" how="h-e" time="${now.toISOString()}" start="${now.toISOString()}" stale="${stale.toISOString()}">
+  <point lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}" hae="0.0" ce="10.0" le="10.0" />
+  <detail>
+    <contact callsign="${escapeXml(callsign)}" />
+    <remarks>${escapeXml(remarks)}</remarks>
+    <__s1_mortuary case_no="${escapeXml(c.case_no)}" stage="${escapeXml(c.stage)}" unit="${escapeXml(unitFullPath)}" />
+  </detail>
+</event>
+`;
+}
+
 export function getModuleLabel(module: string): string {
   switch (module) {
     case 'manning':
@@ -135,6 +199,8 @@ export function getModuleLabel(module: string): string {
       return '主戰裝備現況';
     case 'roster':
       return '人員名冊';
+    case 'mortuary':
+      return '軍墓勤務管制';
     case 'units':
       return '單位架構管理';
     case 'users':
@@ -394,6 +460,13 @@ export function canViewModule(profile: UserProfile | null, module: ModuleKey): b
         profile.can_view_personnel ||
         profile.can_edit_personnel
       );
+    case 'mortuary':
+      return Boolean(
+        profile.can_view_mortuary ||
+          profile.can_edit_mortuary ||
+          profile.can_view_roster ||
+          profile.can_edit_roster
+      );
   }
 }
 
@@ -415,5 +488,7 @@ export function canEditModule(
       return profile.can_edit_equipment;
     case 'roster':
       return profile.can_edit_roster;
+    case 'mortuary':
+      return Boolean(profile.can_edit_mortuary || profile.can_edit_roster);
   }
 }

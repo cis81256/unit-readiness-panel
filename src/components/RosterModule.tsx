@@ -18,6 +18,7 @@ import {
   Radio,
   ChevronLeft,
   ChevronRight,
+  FileCheck2,
 } from 'lucide-react';
 import {
   createRosterMember,
@@ -52,6 +53,7 @@ interface RosterModuleProps {
   bundle: DashboardBundle;
   selectedUnitId: string;
   onChanged: () => Promise<void>;
+  onJumpToMortuary?: () => void;
 }
 
 function toLocalDatetimeInput(iso?: string): string {
@@ -66,6 +68,7 @@ export function RosterModule({
   bundle,
   selectedUnitId,
   onChanged,
+  onJumpToMortuary,
 }: RosterModuleProps) {
   const [subTab, setSubTab] = useState<'list' | 'events'>('list');
   const [searchText, setSearchText] = useState('');
@@ -722,6 +725,17 @@ export function RosterModule({
                         </button>
                       )}
 
+                      {m.status === 'deceased' && onJumpToMortuary && (
+                        <button
+                          type="button"
+                          onClick={onJumpToMortuary}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/40 text-xs font-medium transition whitespace-nowrap"
+                        >
+                          <FileCheck2 className="w-3.5 h-3.5" />
+                          軍墓點交
+                        </button>
+                      )}
+
                       {hasCoords ? (
                         <button
                           type="button"
@@ -908,6 +922,18 @@ export function RosterModule({
                               >
                                 <Activity className="w-3.5 h-3.5" />
                                 標記狀態
+                              </button>
+                            )}
+
+                            {m.status === 'deceased' && onJumpToMortuary && (
+                              <button
+                                type="button"
+                                onClick={onJumpToMortuary}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/40 text-xs font-medium transition"
+                                title="前往軍墓勤務管制執行三段式點交與冷鏈後送"
+                              >
+                                <FileCheck2 className="w-3.5 h-3.5" />
+                                軍墓點交
                               </button>
                             )}
 

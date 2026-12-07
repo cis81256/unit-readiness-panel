@@ -108,11 +108,12 @@ export const EQUIPMENT_CATEGORIES: {
   { key: 'uav', label: '無人機', shortLabel: '無人機' },
 ];
 
-export type ModuleKey = 'manning' | 'personnel' | 'equipment' | 'roster';
+export type ModuleKey = 'manning' | 'personnel' | 'equipment' | 'roster' | 'mortuary';
 
 export type NavTab =
   | 'overview'
   | 'roster'
+  | 'mortuary'
   | 'manning'
   | 'personnel'
   | 'equipment'
@@ -149,6 +150,8 @@ export interface UserProfile {
   can_edit_equipment: boolean;
   can_view_roster: boolean;
   can_edit_roster: boolean;
+  can_view_mortuary?: boolean;
+  can_edit_mortuary?: boolean;
   can_manage_units: boolean;
   can_manage_users: boolean;
   created_at: string;
@@ -243,6 +246,260 @@ export interface AuditLog {
   created_at: string;
 }
 
+export type MortuaryStage =
+  | 'frontline'
+  | 'handover_point'
+  | 'in_transit'
+  | 'civil_received'
+  | 'unrecovered'
+  | 'temp_burial'
+  | 'closed';
+
+export const MORTUARY_STAGES: {
+  key: MortuaryStage;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+  desc: string;
+}[] = [
+  {
+    key: 'frontline',
+    label: '第一段：前線初處',
+    shortLabel: '前線初處',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    desc: '排／連／營執行名牌確認、拍照定位、裝袋與遺物封存（20%）',
+  },
+  {
+    key: 'handover_point',
+    label: '第二段：旅交接點待離場',
+    shortLabel: '交接點待運',
+    badgeClass: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
+    desc: '旅支援區交接點核對名冊、防疫消毒並待冷鏈車前推（目標24h內）',
+  },
+  {
+    key: 'in_transit',
+    label: '冷鏈後送運送中',
+    shortLabel: '冷鏈後送中',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    desc: '徵用民間獨立發電冷凍車承運後送至指定甲類／乙-1類園區',
+  },
+  {
+    key: 'civil_received',
+    label: '第三段：縣市民政已接管',
+    shortLabel: '民政已接管',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    desc: '三方點交簽收完畢，已由地方殯儀館／備援冷庫冰存接管',
+  },
+  {
+    key: 'unrecovered',
+    label: '例外：火線未帶離（列管座標）',
+    shortLabel: '未帶離列管',
+    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+    desc: '火線危急無法帶離，嚴禁就地土葬，已列管精確座標待搜尋',
+  },
+  {
+    key: 'temp_burial',
+    label: '例外：孤立緊急臨時埋葬',
+    shortLabel: '緊急臨時埋葬',
+    badgeClass: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
+    desc: '孤立逾48h且經旅長核定執行臨時埋葬，已登錄精確墓位座標',
+  },
+  {
+    key: 'closed',
+    label: '第四段：戰後起掘與撫卹結案',
+    shortLabel: '撫卹結案',
+    badgeClass: 'bg-slate-700/60 text-slate-300 border-slate-600',
+    desc: '完成三方名冊覆核、遺物發還家屬、撫卹核定與協勤心輔',
+  },
+];
+
+export type FacilityTier = 'A' | 'B1' | 'B2' | 'NONE';
+
+export const FACILITY_TIERS: {
+  key: FacilityTier;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+  allowDropoff: boolean;
+}[] = [
+  {
+    key: 'A',
+    label: '甲類（公立・具備火化場與冰櫃）',
+    shortLabel: '甲類・火化＋冰存',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    allowDropoff: true,
+  },
+  {
+    key: 'B1',
+    label: '乙-1 類（無火化場・具備遺體冰存機能）',
+    shortLabel: '乙-1類・具冰存',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    allowDropoff: true,
+  },
+  {
+    key: 'B2',
+    label: '乙-2 類（僅納骨塔／公墓・嚴禁冷凍車誤送）',
+    shortLabel: '乙-2類・僅納骨禁送',
+    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+    allowDropoff: false,
+  },
+  {
+    key: 'NONE',
+    label: '無公立殯儀館（須採三軸分流後送）',
+    shortLabel: '無公立館・須分流',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    allowDropoff: false,
+  },
+];
+
+export interface MortuaryBelongings {
+  cash_twd: string;
+  cash_other: string;
+  has_military_id: boolean;
+  has_national_id: boolean;
+  has_health_card: boolean;
+  bank_card_count: number;
+  phone_desc: string;
+  watch_desc: string;
+  personal_items: string;
+  no_belongings: boolean;
+}
+
+export interface MortuaryCase {
+  id: string;
+  case_no: string;
+  roster_id: string | null;
+  unit_id: string;
+  person_name: string;
+  rank: string;
+  duty_title: string;
+  service_no: string;
+  blood_type: string;
+  death_time: string;
+  death_location: string;
+  death_lat: number | null;
+  death_lng: number | null;
+  death_mgrs: string;
+  stage: MortuaryStage;
+  // 第一段：前線初處
+  roster_verified: boolean;
+  unidentified_code: string;
+  dogtag_left_on_body: boolean;
+  dogtag_attached_form: boolean;
+  photo_recorded: boolean;
+  photo_ref: string;
+  body_condition: 'intact' | 'partial';
+  body_condition_notes: string;
+  medic_confirmed: boolean;
+  medic_name: string;
+  belongings_bag_no: string;
+  belongings_tag_matched: boolean;
+  belongings_data: MortuaryBelongings;
+  // 例外：孤立緊急臨時埋葬
+  burial_approved_by: string;
+  burial_approved_at: string | null;
+  burial_lat: number | null;
+  burial_lng: number | null;
+  burial_mgrs: string;
+  burial_map_notes: string;
+  // 第二段：旅交接點與冷鏈載具
+  handover_point_id: string | null;
+  handover_point_label: string;
+  handover_time: string | null;
+  body_bag_sealed: boolean;
+  external_tag_secured: boolean;
+  external_disinfected: boolean;
+  carrier_plate: string;
+  carrier_driver: string;
+  carrier_phone: string;
+  cabin_temp_c: number | null;
+  generator_ok: boolean;
+  no_food_med_mixing: boolean;
+  destination_facility_id: string | null;
+  destination_facility_name: string;
+  // 第三段：三方點交簽收
+  handover_officer_unit: string;
+  handover_officer_name: string;
+  handover_signed_at: string | null;
+  carrier_unit_name: string;
+  carrier_signer_name: string;
+  carrier_signed_at: string | null;
+  receiver_org_name: string;
+  receiver_signer_name: string;
+  receiver_signed_at: string | null;
+  // 第四段：戰後結案與心輔
+  exhumation_completed: boolean;
+  belongings_returned: boolean;
+  pension_settled: boolean;
+  counseling_needed: boolean;
+  counseling_notes: string;
+  notes: string;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MortuaryFacility {
+  id: string;
+  code: string;
+  name: string;
+  axis: string;
+  district: string;
+  tier: FacilityTier;
+  has_crematorium: boolean;
+  has_cold_storage: boolean;
+  freezer_capacity: number;
+  freezer_occupied: number;
+  cremator_count: number;
+  address: string;
+  phone: string;
+  allow_cold_chain_dropoff: boolean;
+  notes: string;
+  sort_order: number;
+}
+
+export interface MortuaryColdChainAsset {
+  id: string;
+  axis: string;
+  district: string;
+  vendor_name: string;
+  asset_type: 'cold_storage_fleet' | 'fixed_cold_storage' | 'mobile_fleet' | 'mega_backup';
+  temp_range: string;
+  has_independent_generator: boolean;
+  truck_count: number;
+  pallet_capacity: number;
+  address: string;
+  phone: string;
+  surveyed: boolean;
+  survey_notes: string;
+  notes: string;
+}
+
+export interface MortuaryHandoverPoint {
+  id: string;
+  code: string;
+  name: string;
+  axis: string;
+  location_desc: string;
+  latitude: number | null;
+  longitude: number | null;
+  mgrs: string;
+  sight_isolated: boolean;
+  one_way_lane: boolean;
+  status: 'planned' | 'active' | 'relocated';
+  notes: string;
+}
+
+export interface MortuaryContact {
+  id: string;
+  org_name: string;
+  role_desc: string;
+  city: string;
+  address: string;
+  phone: string;
+  notes: string;
+}
+
 export interface DashboardBundle {
   units: Unit[];
   manning: UnitManning[];
@@ -250,6 +507,11 @@ export interface DashboardBundle {
   equipment: EquipmentStatus[];
   roster: RosterMember[];
   statusEvents: PersonnelStatusEvent[];
+  mortuaryCases: MortuaryCase[];
+  mortuaryFacilities: MortuaryFacility[];
+  mortuaryColdChain: MortuaryColdChainAsset[];
+  mortuaryHandoverPoints: MortuaryHandoverPoint[];
+  mortuaryContacts: MortuaryContact[];
 }
 
 export interface DemoAccountPreset {

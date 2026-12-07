@@ -68,6 +68,8 @@ export function AdminUsersPanel({
           can_edit_equipment: true,
           can_view_roster: true,
           can_edit_roster: true,
+          can_view_mortuary: true,
+          can_edit_mortuary: true,
           can_manage_units: true,
           can_manage_users: true,
         };
@@ -86,6 +88,8 @@ export function AdminUsersPanel({
           can_edit_equipment: false,
           can_view_roster: true,
           can_edit_roster: false,
+          can_view_mortuary: true,
+          can_edit_mortuary: false,
           can_manage_units: false,
           can_manage_users: false,
         };
@@ -103,6 +107,8 @@ export function AdminUsersPanel({
           can_edit_equipment: false,
           can_view_roster: true,
           can_edit_roster: true,
+          can_view_mortuary: true,
+          can_edit_mortuary: true,
           can_manage_units: false,
           can_manage_users: false,
         };
@@ -119,6 +125,8 @@ export function AdminUsersPanel({
         can_edit_equipment: true,
         can_view_roster: false,
         can_edit_roster: false,
+        can_view_mortuary: true,
+        can_edit_mortuary: true,
         can_manage_units: false,
         can_manage_users: false,
       };
@@ -310,6 +318,7 @@ export function AdminUsersPanel({
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {renderPermTag(u.can_view_roster, u.can_edit_roster, '名冊')}
+                            {renderPermTag(Boolean(u.can_view_mortuary), Boolean(u.can_edit_mortuary), '軍墓')}
                             {renderPermTag(u.can_view_manning, u.can_edit_manning, '編現')}
                             {renderPermTag(u.can_view_personnel, u.can_edit_personnel, '現員')}
                             {renderPermTag(u.can_view_equipment, u.can_edit_equipment, '裝備')}
@@ -336,6 +345,8 @@ export function AdminUsersPanel({
                               ...u,
                               can_view_roster: Boolean(u.can_view_roster),
                               can_edit_roster: Boolean(u.can_edit_roster),
+                              can_view_mortuary: Boolean(u.can_view_mortuary),
+                              can_edit_mortuary: Boolean(u.can_edit_mortuary),
                               allowed_unit_ids: [...u.allowed_unit_ids],
                             });
                           }}
@@ -529,6 +540,11 @@ export function AdminUsersPanel({
                           editKey: 'can_edit_roster' as const,
                         },
                         {
+                          label: '軍墓勤務管制（三段式點交、24h離場倒數、冷鏈與葬務場地防呆）',
+                          viewKey: 'can_view_mortuary' as const,
+                          editKey: 'can_edit_mortuary' as const,
+                        },
+                        {
                           label: '單位編現（編制、現員、編現比）',
                           viewKey: 'can_view_manning' as const,
                           editKey: 'can_edit_manning' as const,
@@ -553,12 +569,12 @@ export function AdminUsersPanel({
                             <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
                               <input
                                 type="checkbox"
-                                checked={editing[mod.viewKey]}
+                                checked={Boolean(editing[mod.viewKey])}
                                 onChange={(e) =>
                                   setEditing({
                                     ...editing,
                                     [mod.viewKey]: e.target.checked,
-                                    [mod.editKey]: e.target.checked ? editing[mod.editKey] : false,
+                                    [mod.editKey]: e.target.checked ? Boolean(editing[mod.editKey]) : false,
                                   })
                                 }
                                 className="accent-sky-500"
@@ -568,12 +584,12 @@ export function AdminUsersPanel({
                             <label className="inline-flex items-center gap-2 text-xs text-emerald-300 cursor-pointer">
                               <input
                                 type="checkbox"
-                                checked={editing[mod.editKey]}
+                                checked={Boolean(editing[mod.editKey])}
                                 onChange={(e) =>
                                   setEditing({
                                     ...editing,
                                     [mod.editKey]: e.target.checked,
-                                    [mod.viewKey]: e.target.checked ? true : editing[mod.viewKey],
+                                    [mod.viewKey]: e.target.checked ? true : Boolean(editing[mod.viewKey]),
                                   })
                                 }
                                 className="accent-emerald-500"

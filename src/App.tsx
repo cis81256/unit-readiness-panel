@@ -6,6 +6,7 @@ import { PendingApproval } from './components/PendingApproval';
 import { Layout } from './components/Layout';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { RosterModule } from './components/RosterModule';
+import { MortuaryModule } from './components/MortuaryModule';
 import { ManningModule } from './components/ManningModule';
 import { PersonnelModule } from './components/PersonnelModule';
 import { EquipmentModule } from './components/EquipmentModule';
@@ -21,7 +22,8 @@ function getFirstAllowedTab(profile: UserProfile): NavTab | null {
     canViewModule(profile, 'manning') ||
     canViewModule(profile, 'personnel') ||
     canViewModule(profile, 'equipment') ||
-    canViewModule(profile, 'roster')
+    canViewModule(profile, 'roster') ||
+    canViewModule(profile, 'mortuary')
   ) {
     return 'overview';
   }
@@ -37,10 +39,13 @@ function isTabAllowed(profile: UserProfile, tab: NavTab): boolean {
         canViewModule(profile, 'manning') ||
         canViewModule(profile, 'personnel') ||
         canViewModule(profile, 'equipment') ||
-        canViewModule(profile, 'roster')
+        canViewModule(profile, 'roster') ||
+        canViewModule(profile, 'mortuary')
       );
     case 'roster':
       return canViewModule(profile, 'roster');
+    case 'mortuary':
+      return canViewModule(profile, 'mortuary');
     case 'manning':
       return canViewModule(profile, 'manning');
     case 'personnel':
@@ -66,6 +71,11 @@ function AuthenticatedWorkspace() {
     equipment: [],
     roster: [],
     statusEvents: [],
+    mortuaryCases: [],
+    mortuaryFacilities: [],
+    mortuaryColdChain: [],
+    mortuaryHandoverPoints: [],
+    mortuaryContacts: [],
   });
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -168,6 +178,20 @@ function AuthenticatedWorkspace() {
 
           {activeTab === 'roster' && isTabAllowed(profile, 'roster') && (
             <RosterModule
+              profile={profile}
+              bundle={bundle}
+              selectedUnitId={selectedUnitId}
+              onChanged={loadData}
+              onJumpToMortuary={
+                isTabAllowed(profile, 'mortuary')
+                  ? () => setActiveTab('mortuary')
+                  : undefined
+              }
+            />
+          )}
+
+          {activeTab === 'mortuary' && isTabAllowed(profile, 'mortuary') && (
+            <MortuaryModule
               profile={profile}
               bundle={bundle}
               selectedUnitId={selectedUnitId}

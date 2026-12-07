@@ -1,0 +1,1647 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  FileCheck2,
+  Clock,
+  AlertTriangle,
+  Truck,
+  Building2,
+  Phone,
+  Printer,
+  Radio,
+  MapPin,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Save,
+  ShieldAlert,
+  Snowflake,
+  ClipboardCheck,
+  HeartHandshake,
+  Ban,
+} from 'lucide-react';
+import {
+  saveMortuaryCase,
+  toggleColdChainSurveyed,
+  updateHandoverPointStatus,
+  updateMortuaryFacilityOccupancy,
+} from '../lib/dataService';
+import {
+  buildGoogleMapsUrl,
+  buildMortuaryCaseCotXml,
+  canEditModule,
+  formatDateTime,
+  getElapsedHours,
+  getFacilityTierMeta,
+  getMortuaryStageMeta,
+  getScopedUnits,
+  getUnitFullPath,
+} from '../lib/format';
+import {
+  MORTUARY_STAGES,
+  type DashboardBundle,
+  type MortuaryCase,
+  type MortuaryColdChainAsset,
+  type MortuaryFacility,
+  type MortuaryHandoverPoint,
+  type MortuaryStage,
+  type UserProfile,
+} from '../types';
+
+interface MortuaryModuleProps {
+  profile: UserProfile;
+  bundle: DashboardBundle;
+  selectedUnitId: string;
+  onChanged: () => Promise<void>;
+}
+
+type MortuarySubTab = 'cases' | 'facilities' | 'cold_chain' | 'contacts';
+
+const ASSET_TYPE_LABELS: Record<MortuaryColdChainAsset['asset_type'], string> = {
+  cold_storage_fleet: '冷庫＋低溫車隊',
+  fixed_cold_storage: '固定大型冷庫',
+  mobile_fleet: '機動冷凍車隊',
+  mega_backup: '跨區超大型備援冷庫',
+};
+
+const HP_STATUS_META: Record<
+  MortuaryHandoverPoint['status'],
+  { label: string; cls: string }
+> = {
+  active: { label: '已開設運作中', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
+  planned: { label: '完成預勘備便', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+  relocated: { label: '已轉移撤收', cls: 'bg-slate-700/60 text-slate-300 border-slate-600' },
+};
+
+function escapeHtml(val: string | number | null | undefined): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function chk(flag: boolean): string {
+  return flag ? '☑' : '☐';
+}
+
+/** 開啟與附件二《旅級軍民交接點遺體與遺物點交簽收表》完全對應之 A4 單頁標楷體列印視窗 */
+function printAnnex2Sheet(c: MortuaryCase, unitFullPath: string) {
+  const b = c.belongings_data;
+  const coords =
+    c.death_lat !== null && c.death_lng !== null
+      ? `${c.death_lat.toFixed(5)}, ${c.death_lng.toFixed(5)}${c.death_mgrs ? ` (${c.death_mgrs})` : ''}`
+      : c.death_mgrs || '—';
+
+  const html = `<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>遺體與遺物點交簽收表 - ${escapeHtml(c.case_no)}</title>
+<style>
+  @page { size: A4 portrait; margin: 1.0cm 1.2cm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DFKai-SB", "BiauKai", "標楷體", "Noto Serif TC", serif;
+    color: #000;
+    background: #fff;
+    margin: 0;
+    padding: 0;
+    font-size: 10pt;
+    line-height: 1.32;
+  }
+  .top-tag { text-align: right; font-size: 9.5pt; font-weight: bold; }
+  h1 { text-align: center; font-size: 15pt; margin: 2px 0 3px; letter-spacing: 1px; }
+  .desc { text-align: center; font-size: 8.8pt; margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; border: 1.5px solid #000; table-layout: fixed; }
+  th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: middle; word-break: break-word; }
+  .banner { background: #d9d9d9; font-weight: bold; font-size: 10.5pt; text-align: left; }
+  .subhdr { background: #f3f4f6; font-weight: bold; text-align: center; font-size: 9.5pt; }
+  .lbl { background: #fafafa; font-weight: bold; text-align: center; width: 18%; }
+  .sig-cell { vertical-align: top; height: 118px; }
+  .sig-line { margin-top: 28px; border-bottom: 1px dashed #666; }
+  .foot { font-size: 8.5pt; margin-top: 5px; }
+  .toolbar { text-align: right; margin: 8px 0; font-family: sans-serif; }
+  .toolbar button { padding: 6px 14px; font-size: 13px; cursor: pointer; background: #0284c7; color: #fff; border: 0; border-radius: 6px; }
+  @media print { .toolbar { display: none; } }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button onclick="window.print()">列印／另存 PDF（A4 單頁）</button>
+  </div>
+  <div class="top-tag">附件二（防水單頁表單）</div>
+  <h1>旅級軍民交接點「遺體與遺物點交簽收表」</h1>
+  <div class="desc"><strong>【一式三聯】</strong>第一聯：旅人事科存查 ｜ 第二聯：隨車移交地方民政／後備 ｜ 第三聯：原建制營／連留存</div>
+
+  <table>
+    <tr><td colspan="6" class="banner">一、交接作業基本資訊</td></tr>
+    <tr>
+      <td colspan="3"><strong>點交單號：</strong>${escapeHtml(c.case_no)}</td>
+      <td colspan="3"><strong>交接日期／時間：</strong>${escapeHtml(formatDateTime(c.handover_time || c.updated_at))}</td>
+    </tr>
+    <tr>
+      <td colspan="3"><strong>交接點代號／座標：</strong>${escapeHtml(c.handover_point_label || '尚未指定')}</td>
+      <td colspan="3"><strong>原建制單位：</strong>${escapeHtml(unitFullPath)}</td>
+    </tr>
+
+    <tr><td colspan="6" class="banner">二、遺體識別與戰場紀錄</td></tr>
+    <tr>
+      <td class="subhdr">欄位項目</td>
+      <td colspan="3" class="subhdr">填報內容</td>
+      <td colspan="2" class="subhdr">檢核確認</td>
+    </tr>
+    <tr>
+      <td class="lbl">姓名／級職</td>
+      <td colspan="3">姓名：<strong>${escapeHtml(c.person_name)}</strong>　　級職：${escapeHtml(c.rank)} ${escapeHtml(c.duty_title)}</td>
+      <td colspan="2">${chk(c.roster_verified)} 已核對兵籍名冊<br/>${chk(Boolean(c.unidentified_code))} 身分待查（編號：${escapeHtml(c.unidentified_code || '無')}）</td>
+    </tr>
+    <tr>
+      <td class="lbl">兵籍號／血型</td>
+      <td colspan="3">兵籍代號：${escapeHtml(c.service_no || '—')}　　血型：${escapeHtml(c.blood_type || '未知')}</td>
+      <td colspan="2">${chk(c.dogtag_left_on_body)} 兵籍名牌 1 片已留置遺體<br/>${chk(c.dogtag_attached_form)} 兵籍名牌 1 片已附於本表後送</td>
+    </tr>
+    <tr>
+      <td class="lbl">陣亡時間／座標</td>
+      <td colspan="3">時間：${escapeHtml(formatDateTime(c.death_time))}<br/>地點／座標：${escapeHtml(c.death_location)}（${escapeHtml(coords)}）</td>
+      <td colspan="2">${chk(c.photo_recorded)} 已拍照存證（面容／名牌／座標）<br/>照片編號：${escapeHtml(c.photo_ref || '—')}</td>
+    </tr>
+    <tr>
+      <td class="lbl">遺體狀態／判定</td>
+      <td colspan="3">${chk(c.body_condition === 'intact')} 完整　${chk(c.body_condition === 'partial')} 殘缺（${escapeHtml(c.body_condition_notes || '無')}）</td>
+      <td colspan="2">${chk(c.medic_confirmed)} 軍醫／救護人員已確認死亡<br/>判定人：${escapeHtml(c.medic_name || '—')}</td>
+    </tr>
+
+    <tr><td colspan="6" class="banner">三、個人遺物清點與封存（須與遺體外部識別標籤編號一致）</td></tr>
+    <tr>
+      <td colspan="6"><strong>遺物防水封口袋編號：</strong>${escapeHtml(c.belongings_bag_no || '未填寫')}　　${chk(c.belongings_tag_matched)} 已核對與遺體外部防水標籤編號完全一致</td>
+    </tr>
+    <tr>
+      <td colspan="6">
+        ${chk(Boolean(b.cash_twd))} 現金：新臺幣 ${escapeHtml(b.cash_twd || '0')} 元（其他：${escapeHtml(b.cash_other || '無')}）<br/>
+        ${chk(b.has_military_id || b.has_national_id || b.has_health_card || b.bank_card_count > 0)} 證件：${chk(b.has_military_id)} 軍人身分證　${chk(b.has_national_id)} 國民身分證　${chk(b.has_health_card)} 健保卡　金融／信用卡（共 ${escapeHtml(b.bank_card_count || 0)} 張）<br/>
+        ${chk(Boolean(b.phone_desc || b.watch_desc))} 電子設備：手機（${escapeHtml(b.phone_desc || '無')}）　手錶／穿戴（${escapeHtml(b.watch_desc || '無')}）<br/>
+        ${chk(Boolean(b.personal_items))} 個人物品：${escapeHtml(b.personal_items || '無')}<br/>
+        <strong>${chk(b.no_belongings)} 無隨身遺物</strong>（已確認完成全身搜檢無誤）
+      </td>
+    </tr>
+
+    <tr><td colspan="6" class="banner">四、防疫處置與冷鏈載具檢核（目標 24 小時內離場，嚴禁與糧水衛材混裝）</td></tr>
+    <tr>
+      <td colspan="6"><strong>防疫與包裝：</strong>${chk(c.body_bag_sealed)} 已完成屍袋裝袋密封　${chk(c.external_tag_secured)} 外部防水標籤牢固繫妥　${chk(c.external_disinfected)} 外部已完成消毒作業</td>
+    </tr>
+    <tr>
+      <td colspan="6"><strong>承運冷鏈載具：</strong>車牌號碼 ${escapeHtml(c.carrier_plate || '__________')}　／　駕駛姓名：${escapeHtml(c.carrier_driver || '________')}　／　聯絡電話：${escapeHtml(c.carrier_phone || '____________')}</td>
+    </tr>
+    <tr>
+      <td colspan="6">
+        <strong>車廂溫控確認：</strong>上車時車廂溫度 ${c.cabin_temp_c !== null ? `${escapeHtml(c.cabin_temp_c)} °C` : '____ °C'}　${chk(c.generator_ok)} 獨立發電機／冷凍機組運作正常　${chk(c.no_food_med_mixing)} 確認未與糧水衛材混裝<br/>
+        <strong>預計後送目的地（僅限甲類／乙-1類）：</strong>${escapeHtml(c.destination_facility_name || '尚未指定')}
+      </td>
+    </tr>
+
+    <tr><td colspan="6" class="banner">五、三方點交簽收欄（移交、承運、接收三方現場核對無誤後簽章）</td></tr>
+    <tr>
+      <td colspan="2" class="subhdr">移交單位（旅級交接點）</td>
+      <td colspan="2" class="subhdr">承運單位（物動冷凍車／護衛）</td>
+      <td colspan="2" class="subhdr">接收單位（縣市民政／後備）</td>
+    </tr>
+    <tr>
+      <td colspan="2" class="sig-cell">
+        <strong>單位／級職：</strong>${escapeHtml(c.handover_officer_unit || '—')}<br/>
+        <strong>點交官：</strong>${escapeHtml(c.handover_officer_name || '')}
+        <div class="sig-line"></div>
+        <div style="margin-top:6px;"><strong>簽收時間：</strong>${escapeHtml(formatDateTime(c.handover_signed_at))}</div>
+      </td>
+      <td colspan="2" class="sig-cell">
+        <strong>車屬單位：</strong>${escapeHtml(c.carrier_unit_name || '—')}<br/>
+        <strong>駕駛／押車官：</strong>${escapeHtml(c.carrier_signer_name || '')}
+        <div class="sig-line"></div>
+        <div style="margin-top:6px;"><strong>簽收時間：</strong>${escapeHtml(formatDateTime(c.carrier_signed_at))}</div>
+      </td>
+      <td colspan="2" class="sig-cell">
+        <strong>接收機關：</strong>${escapeHtml(c.receiver_org_name || '—')}<br/>
+        <strong>接收人：</strong>${escapeHtml(c.receiver_signer_name || '')}
+        <div class="sig-line"></div>
+        <div style="margin-top:6px;"><strong>簽收時間：</strong>${escapeHtml(formatDateTime(c.receiver_signed_at))}</div>
+      </td>
+    </tr>
+  </table>
+  <div class="foot">※ 戰時注意事項：本表採防水紙本列印或護貝使用；若遇火線危急無法帶離遺體，嚴禁就地土葬，僅回報精確座標並註記於備查清冊。${c.notes ? ` ｜ 備註：${escapeHtml(c.notes)}` : ''}</div>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank', 'width=900,height=1100');
+  if (!win) return;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
+
+export function MortuaryModule({
+  profile,
+  bundle,
+  selectedUnitId,
+  onChanged,
+}: MortuaryModuleProps) {
+  const [subTab, setSubTab] = useState<MortuarySubTab>('cases');
+  const [axisFilter, setAxisFilter] = useState<string>('ALL');
+  const [editingCase, setEditingCase] = useState<MortuaryCase | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const scopedUnits = useMemo(
+    () => getScopedUnits(bundle.units, selectedUnitId),
+    [bundle.units, selectedUnitId]
+  );
+  const scopedIds = useMemo(() => new Set(scopedUnits.map((u) => u.id)), [scopedUnits]);
+  const scopedCases = useMemo(
+    () => bundle.mortuaryCases.filter((c) => scopedIds.has(c.unit_id)),
+    [bundle.mortuaryCases, scopedIds]
+  );
+
+  const canEdit = canEditModule(profile, 'mortuary');
+
+  // KPI 計算
+  const kpis = useMemo(() => {
+    const activeTransit = scopedCases.filter((c) =>
+      ['frontline', 'handover_point', 'in_transit'].includes(c.stage)
+    );
+    const over24h = activeTransit.filter((c) => getElapsedHours(c.death_time) >= 24).length;
+    const exceptionPts = scopedCases.filter((c) =>
+      ['unrecovered', 'temp_burial'].includes(c.stage)
+    ).length;
+    const completed = scopedCases.filter((c) =>
+      ['civil_received', 'closed'].includes(c.stage)
+    ).length;
+    const counselingCount = scopedCases.filter((c) => c.counseling_needed).length;
+    return {
+      total: scopedCases.length,
+      pending: activeTransit.length,
+      over24h,
+      exceptionPts,
+      completed,
+      counselingCount,
+    };
+  }, [scopedCases]);
+
+  const axes = useMemo(() => {
+    const set = new Set<string>();
+    bundle.mortuaryColdChain.forEach((a) => a.axis && set.add(a.axis));
+    bundle.mortuaryFacilities.forEach((f) => f.axis && set.add(f.axis));
+    return Array.from(set);
+  }, [bundle.mortuaryColdChain, bundle.mortuaryFacilities]);
+
+  const filteredColdChain = useMemo(
+    () =>
+      axisFilter === 'ALL'
+        ? bundle.mortuaryColdChain
+        : bundle.mortuaryColdChain.filter((a) => a.axis === axisFilter),
+    [bundle.mortuaryColdChain, axisFilter]
+  );
+
+  const filteredFacilities = useMemo(
+    () =>
+      axisFilter === 'ALL'
+        ? bundle.mortuaryFacilities
+        : bundle.mortuaryFacilities.filter((f) => f.axis === axisFilter),
+    [bundle.mortuaryFacilities, axisFilter]
+  );
+
+  function handleDownloadCot(c: MortuaryCase) {
+    const unitPath = getUnitFullPath(bundle.units, c.unit_id);
+    const xml = buildMortuaryCaseCotXml(c, unitPath);
+    const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ATAK-MORTUARY-${c.case_no}-${c.person_name}.cot`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleSaveCase(e: FormEvent) {
+    e.preventDefault();
+    if (!editingCase) return;
+
+    // 強制防呆 1：檢核目的地不可為乙-2類或禁送場地
+    if (editingCase.destination_facility_id) {
+      const fac = bundle.mortuaryFacilities.find((f) => f.id === editingCase.destination_facility_id);
+      if (fac && !fac.allow_cold_chain_dropoff) {
+        setFeedback({
+          type: 'err',
+          text: `防呆攔截：「${fac.name}」為僅具納骨機能場地，嚴禁設為冷鏈車卸載目的地！請改選甲類或乙-1類場地。`,
+        });
+        return;
+      }
+    }
+
+    // 強制防呆 2：緊急臨時埋葬必須填寫旅長核定人
+    if (editingCase.stage === 'temp_burial' && !editingCase.burial_approved_by.trim()) {
+      setFeedback({
+        type: 'err',
+        text: '依軍墓勤務 SOP，執行孤立緊急臨時埋葬須經旅長（或以上主官）核定，請填寫核定主官職稱與姓名。',
+      });
+      return;
+    }
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const unitName = getUnitFullPath(bundle.units, editingCase.unit_id);
+      await saveMortuaryCase(profile, unitName, editingCase);
+      await onChanged();
+      setFeedback({
+        type: 'ok',
+        text: `已儲存點交單「${editingCase.case_no}」（${editingCase.person_name}）`,
+      });
+      setEditingCase(null);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '儲存軍墓案件失敗',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAdjustOccupancy(fac: MortuaryFacility, delta: number) {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await updateMortuaryFacilityOccupancy(profile, fac, fac.freezer_occupied + delta);
+      await onChanged();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '更新冰櫃佔用失敗',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleSurvey(asset: MortuaryColdChainAsset) {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await toggleColdChainSurveyed(profile, asset, !asset.surveyed);
+      await onChanged();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '更新現勘狀態失敗',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCycleHpStatus(hp: MortuaryHandoverPoint) {
+    const order: MortuaryHandoverPoint['status'][] = ['planned', 'active', 'relocated'];
+    const next = order[(order.indexOf(hp.status) + 1) % order.length];
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await updateHandoverPointStatus(profile, hp, next);
+      await onChanged();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '更新交接點狀態失敗',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* 標題區 */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2.5">
+            <FileCheck2 className="w-6 h-6 text-sky-400" />
+            旅級軍墓勤務與冷鏈交接管制
+          </h1>
+          <p className="text-sm text-slate-400 mt-1">
+            落實「前線最小化處置 20% → 24h 物動冷鏈離場 → 地方民政接管 80%」，與人員名冊死亡標記自動連動
+          </p>
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+          }`}
+        >
+          {feedback.type === 'ok' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* 核心作戰 KPI 卡片 */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-amber-400" />
+            待離場／後送中
+          </div>
+          <div className="mt-1.5 text-2xl font-bold text-amber-300 tabular-nums">
+            {kpis.pending}
+            <span className="text-xs font-normal text-slate-500 ml-1">/ {kpis.total} 案</span>
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">目標 24 小時內完成冷鏈離場</div>
+        </div>
+
+        <div
+          className={`rounded-2xl border p-4 ${
+            kpis.over24h > 0
+              ? 'bg-rose-500/10 border-rose-500/40'
+              : 'bg-slate-900 border-slate-800'
+          }`}
+        >
+          <div className="text-xs text-slate-300 flex items-center gap-1.5">
+            <AlertTriangle
+              className={`w-3.5 h-3.5 ${kpis.over24h > 0 ? 'text-rose-400' : 'text-slate-500'}`}
+            />
+            逾 24h 防疫紅警
+          </div>
+          <div
+            className={`mt-1.5 text-2xl font-bold tabular-nums ${
+              kpis.over24h > 0 ? 'text-rose-400' : 'text-emerald-400'
+            }`}
+          >
+            {kpis.over24h}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">高溫防疫底線管控</div>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 flex items-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 text-purple-400" />
+            未帶離／臨時埋葬
+          </div>
+          <div className="mt-1.5 text-2xl font-bold text-purple-300 tabular-nums">
+            {kpis.exceptionPts}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">列管座標供戰後起掘搜尋</div>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 flex items-center gap-1.5">
+            <HeartHandshake className="w-3.5 h-3.5 text-emerald-400" />
+            已接管結案／心輔
+          </div>
+          <div className="mt-1.5 text-2xl font-bold text-emerald-400 tabular-nums">
+            {kpis.completed}
+            <span className="text-xs font-normal text-sky-300 ml-1.5">
+              心輔 {kpis.counselingCount}
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">民政接管與協勤減壓關懷</div>
+        </div>
+      </div>
+
+      {/* 四大子分頁切換列（手機可橫向捲動不擠壓） */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex overflow-x-auto max-w-full items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
+          {(
+            [
+              { id: 'cases', label: `三段式點交案件 (${scopedCases.length})`, icon: ClipboardCheck },
+              { id: 'facilities', label: `葬務場地防呆 (${bundle.mortuaryFacilities.length})`, icon: Building2 },
+              { id: 'cold_chain', label: `冷鏈車隊與交接點`, icon: Truck },
+              { id: 'contacts', label: `軍民對口與分工`, icon: Phone },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
+                  active ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {(subTab === 'facilities' || subTab === 'cold_chain') && axes.length > 0 && (
+          <select
+            value={axisFilter}
+            onChange={(e) => setAxisFilter(e.target.value)}
+            style={{ colorScheme: 'dark' }}
+            className="rounded-xl bg-slate-900 border border-slate-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
+          >
+            <option value="ALL" className="bg-slate-900 text-white">
+              全部後送軸線
+            </option>
+            {axes.map((ax) => (
+              <option key={ax} value={ax} className="bg-slate-900 text-white">
+                {ax}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* ================================================================= */}
+      {/* 分頁 1：三段式點交案件清單 */}
+      {/* ================================================================= */}
+      {subTab === 'cases' && (
+        <div className="space-y-4">
+          {scopedCases.length === 0 ? (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
+              <div className="text-sm font-medium text-slate-300">目前此單位範圍內無軍墓勤務案件</div>
+              <div className="text-xs text-slate-500">
+                於「單位人員名冊」中將任一官兵標記為「死亡」時，系統將自動產生點交單號並立案進入三段式交接管制。
+              </div>
+            </div>
+          ) : (
+            scopedCases.map((c) => {
+              const stageMeta = getMortuaryStageMeta(c.stage);
+              const unitPath = getUnitFullPath(bundle.units, c.unit_id);
+              const elapsed = getElapsedHours(c.death_time);
+              const isOpenTransit = ['frontline', 'handover_point', 'in_transit'].includes(c.stage);
+              const mapsUrl = buildGoogleMapsUrl(
+                c.stage === 'temp_burial' && c.burial_lat !== null ? c.burial_lat : c.death_lat,
+                c.stage === 'temp_burial' && c.burial_lng !== null ? c.burial_lng : c.death_lng,
+                c.death_location
+              );
+              const rowEditable = canEditModule(profile, 'mortuary', c.unit_id, bundle.units);
+
+              const slaClass = !isOpenTransit
+                ? 'bg-slate-800 text-slate-300 border-slate-700'
+                : elapsed >= 24
+                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 animate-pulse'
+                  : elapsed >= 18
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+
+              const signCount = [
+                c.handover_signed_at,
+                c.carrier_signed_at,
+                c.receiver_signed_at,
+              ].filter(Boolean).length;
+
+              return (
+                <div
+                  key={c.id}
+                  className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4"
+                >
+                  {/* 卡片頂列 */}
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-slate-800 text-sky-300 border border-slate-700 whitespace-nowrap">
+                          {c.case_no}
+                        </span>
+                        <span className="text-base font-bold text-white">
+                          {c.rank} {c.person_name}
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {c.duty_title}
+                          {c.service_no ? ` · #${c.service_no}` : ''}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-400">{unitPath}</div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap ${stageMeta.badgeClass}`}
+                      >
+                        {stageMeta.label}
+                      </span>
+                      {isOpenTransit && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border tabular-nums whitespace-nowrap ${slaClass}`}
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          已歷時 {elapsed.toFixed(1)}h / 24h
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 三段式進度檢核摘要 */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-1">
+                      <div className="font-semibold text-amber-300">第一段：前線初處（20%）</div>
+                      <div className="text-slate-300">
+                        陣亡：{formatDateTime(c.death_time)}
+                      </div>
+                      <div className="text-slate-400">
+                        地點：{c.death_location || '—'}
+                        {c.death_mgrs ? `（${c.death_mgrs}）` : ''}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                        <span className={c.dogtag_left_on_body && c.dogtag_attached_form ? 'text-emerald-400' : 'text-slate-500'}>
+                          {chk(c.dogtag_left_on_body && c.dogtag_attached_form)} 名牌雙片
+                        </span>
+                        <span className={c.medic_confirmed ? 'text-emerald-400' : 'text-slate-500'}>
+                          {chk(c.medic_confirmed)} 軍醫判定
+                        </span>
+                        <span className={c.belongings_bag_no ? 'text-emerald-400' : 'text-slate-500'}>
+                          {chk(Boolean(c.belongings_bag_no))} 遺物封袋
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-1">
+                      <div className="font-semibold text-sky-300">第二段：旅交接點與冷鏈</div>
+                      <div className="text-slate-300">
+                        交接點：{c.handover_point_label || '尚未指定'}
+                      </div>
+                      <div className="text-slate-400">
+                        冷凍車：{c.carrier_plate ? `${c.carrier_plate}（${c.carrier_driver || '—'}）` : '待參四指派'}
+                        {c.cabin_temp_c !== null ? ` · ${c.cabin_temp_c}°C` : ''}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                        <span className={c.body_bag_sealed && c.external_disinfected ? 'text-emerald-400' : 'text-slate-500'}>
+                          {chk(c.body_bag_sealed && c.external_disinfected)} 裝袋消毒
+                        </span>
+                        <span className={c.generator_ok ? 'text-emerald-400' : 'text-slate-500'}>
+                          {chk(c.generator_ok)} 獨立發電
+                        </span>
+                        <span className={c.no_food_med_mixing ? 'text-emerald-400' : 'text-slate-500'}>
+                          {chk(c.no_food_med_mixing)} 未混裝
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-1">
+                      <div className="font-semibold text-emerald-300">第三／四段：民政接管與結案</div>
+                      <div className="text-slate-300">
+                        目的地：{c.destination_facility_name || '尚未分流指定'}
+                      </div>
+                      <div className="text-slate-400">
+                        三方點交簽收：<strong className="text-white">{signCount} / 3</strong> 方已完成
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                        <span className={c.belongings_returned ? 'text-emerald-400' : 'text-slate-500'}>
+                          {chk(c.belongings_returned)} 遺物發還
+                        </span>
+                        <span className={c.pension_settled ? 'text-emerald-400' : 'text-slate-500'}>
+                          {chk(c.pension_settled)} 撫卹核定
+                        </span>
+                        {c.counseling_needed && (
+                          <span className="text-amber-300">★ 協勤心輔列管</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {c.notes && (
+                    <div className="text-xs text-amber-200/85 bg-amber-500/5 border border-amber-500/20 rounded-xl px-3 py-2">
+                      處置備註：{c.notes}
+                    </div>
+                  )}
+
+                  {/* 底部操作列 */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {rowEditable && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeedback(null);
+                          setEditingCase({
+                            ...c,
+                            belongings_data: { ...c.belongings_data },
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition whitespace-nowrap"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5" />
+                        填報／更新三段式點交表
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => printAnnex2Sheet(c, unitPath)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-sky-400" />
+                      列印 A4 簽收表（三聯）
+                    </button>
+
+                    {mapsUrl && (
+                      <a
+                        href={mapsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-emerald-600/80 text-emerald-300 hover:text-white text-xs transition whitespace-nowrap"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        Google 地圖
+                      </a>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadCot(c)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-600/80 text-amber-300 hover:text-white text-xs transition whitespace-nowrap"
+                    >
+                      <Radio className="w-3.5 h-3.5" />
+                      匯出 ATAK (.cot)
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 分頁 2：葬務場地分級防呆看板（甲類／乙-1類／乙-2類禁送） */}
+      {/* ================================================================= */}
+      {subTab === 'facilities' && (
+        <div className="space-y-4">
+          <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
+            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>防呆原則：</strong>
+              冷凍車僅可分流卸載至【甲類（具火化場＋冰櫃）】或【乙-1 類（具遺體冰存機能）】；標示【乙-2 類（僅納骨塔）】者已於系統點交選單鎖定禁送，杜絕戰時誤送。
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredFacilities.map((fac) => {
+              const tierMeta = getFacilityTierMeta(fac.tier);
+              const pct =
+                fac.freezer_capacity > 0
+                  ? Math.round((fac.freezer_occupied / fac.freezer_capacity) * 100)
+                  : 0;
+
+              return (
+                <div
+                  key={fac.id}
+                  className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${
+                    fac.allow_cold_chain_dropoff
+                      ? 'bg-slate-900 border-slate-800'
+                      : 'bg-rose-950/20 border-rose-500/40'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                          {fac.code}
+                        </span>
+                        <span className="text-sm font-bold text-white">{fac.name}</span>
+                      </div>
+                      <div className="text-xs text-slate-400 mt-1">
+                        {fac.axis} · {fac.district}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap ${tierMeta.badgeClass}`}
+                    >
+                      {tierMeta.shortLabel}
+                    </span>
+                  </div>
+
+                  {fac.allow_cold_chain_dropoff ? (
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-400">
+                          遺體冰櫃即時量能
+                          {fac.cremator_count > 0 && `（火化爐 ${fac.cremator_count} 座）`}
+                        </span>
+                        <span className="tabular-nums font-semibold text-white">
+                          {fac.freezer_occupied} / {fac.freezer_capacity} 櫃（{pct}%）
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            pct >= 85 ? 'bg-rose-500' : pct >= 60 ? 'bg-amber-400' : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${Math.min(100, pct)}%` }}
+                        />
+                      </div>
+                      {canEdit && (
+                        <div className="flex items-center justify-end gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            disabled={busy || fac.freezer_occupied <= 0}
+                            onClick={() => void handleAdjustOccupancy(fac, -1)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-slate-200"
+                          >
+                            -1 櫃
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || fac.freezer_occupied >= fac.freezer_capacity}
+                            onClick={() => void handleAdjustOccupancy(fac, 1)}
+                            className="px-2.5 py-1 rounded-lg bg-sky-600/30 hover:bg-sky-600 disabled:opacity-40 text-xs text-sky-200 hover:text-white"
+                          >
+                            +1 進冰櫃
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 font-medium">
+                      <Ban className="w-4 h-4 shrink-0" />
+                      無火化場與遺體冰櫃 — 系統已鎖定禁止設為冷鏈卸載點
+                    </div>
+                  )}
+
+                  <div className="text-xs text-slate-400 space-y-1">
+                    <div>地址：{fac.address || '—'}</div>
+                    {fac.phone && (
+                      <div>
+                        電話：
+                        <a href={`tel:${fac.phone.replace(/[^0-9+]/g, '')}`} className="text-sky-400 hover:underline">
+                          {fac.phone}
+                        </a>
+                      </div>
+                    )}
+                    {fac.notes && <div className="text-slate-300 pt-0.5">{fac.notes}</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 分頁 3：冷鏈供應商車隊與旅級軍民交接點 */}
+      {/* ================================================================= */}
+      {subTab === 'cold_chain' && (
+        <div className="space-y-6">
+          {/* 旅級軍民交接點 */}
+          <section className="space-y-3">
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-sky-400" />
+              旅級軍民交接點清冊（視線隔離・單向進出）
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {bundle.mortuaryHandoverPoints.map((hp) => {
+                const stMeta = HP_STATUS_META[hp.status];
+                const mapUrl = buildGoogleMapsUrl(hp.latitude, hp.longitude, hp.location_desc);
+                return (
+                  <div
+                    key={hp.id}
+                    className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-sky-300">{hp.code}</div>
+                        <div className="text-sm font-bold text-white mt-0.5">{hp.name}</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canEdit || busy}
+                        onClick={() => void handleCycleHpStatus(hp)}
+                        title={canEdit ? '點擊切換開設狀態' : undefined}
+                        className={`shrink-0 px-2 py-0.5 rounded-md border font-semibold whitespace-nowrap ${stMeta.cls}`}
+                      >
+                        {stMeta.label}
+                      </button>
+                    </div>
+
+                    <div className="text-slate-300">{hp.location_desc}</div>
+                    {hp.latitude !== null && hp.longitude !== null && (
+                      <div className="font-mono text-[11px] text-sky-400/90">
+                        {hp.latitude.toFixed(5)}, {hp.longitude.toFixed(5)}
+                        {hp.mgrs ? ` · ${hp.mgrs}` : ''}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                        {chk(hp.sight_isolated)} 與救護站視線隔離
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                        {chk(hp.one_way_lane)} 單向進出車道
+                      </span>
+                    </div>
+
+                    {hp.notes && <div className="text-slate-400 leading-snug">{hp.notes}</div>}
+
+                    {mapUrl && (
+                      <div className="pt-1">
+                        <a
+                          href={mapUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-emerald-300 hover:text-emerald-200 font-medium"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          開啟 Google 地圖座標
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 冷鏈供應商與冷凍車隊 */}
+          <section className="space-y-3">
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <Snowflake className="w-4 h-4 text-sky-400" />
+              物動冷鏈供應商與機動冷凍車隊盤點
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredColdChain.map((asset) => (
+                <div
+                  key={asset.id}
+                  className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-bold text-white">{asset.vendor_name}</div>
+                      <div className="text-slate-400 mt-0.5">
+                        {asset.axis} · {asset.district} · {ASSET_TYPE_LABELS[asset.asset_type]}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canEdit || busy}
+                      onClick={() => void handleToggleSurvey(asset)}
+                      className={`shrink-0 px-2.5 py-1 rounded-lg border font-semibold whitespace-nowrap transition ${
+                        asset.surveyed
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                      }`}
+                    >
+                      {asset.surveyed ? '✓ 已完成現勘' : '○ 待實地現勘'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5 text-center tabular-nums">
+                    <div>
+                      <div className="text-[11px] text-slate-400">溫層規格</div>
+                      <div className="font-semibold text-sky-300 mt-0.5">{asset.temp_range}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-400">冷凍車隊</div>
+                      <div className="font-semibold text-white mt-0.5">{asset.truck_count} 輛</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-400">冷庫儲位</div>
+                      <div className="font-semibold text-white mt-0.5">
+                        {asset.pallet_capacity.toLocaleString()} 板
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 text-slate-400">
+                    <div>
+                      獨立發電機：
+                      <span className={asset.has_independent_generator ? 'text-emerald-400 font-medium' : 'text-rose-400'}>
+                        {asset.has_independent_generator ? '具備獨立發電／備援' : '須另配發電機'}
+                      </span>
+                    </div>
+                    <div>地址：{asset.address || '—'}</div>
+                    {asset.phone && (
+                      <div>
+                        電話：
+                        <a href={`tel:${asset.phone.replace(/[^0-9+]/g, '')}`} className="text-sky-400 hover:underline">
+                          {asset.phone}
+                        </a>
+                      </div>
+                    )}
+                    {asset.survey_notes && (
+                      <div className="text-slate-300">現勘註記：{asset.survey_notes}</div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 分頁 4：軍民單一對口與旅級業管分工 */}
+      {/* ================================================================= */}
+      {subTab === 'contacts' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {bundle.mortuaryContacts.map((ct) => (
+              <div
+                key={ct.id}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                      {ct.city}
+                    </span>
+                    <h3 className="text-sm font-bold text-white mt-1.5">{ct.org_name}</h3>
+                  </div>
+                  {ct.phone && (
+                    <a
+                      href={`tel:${ct.phone.replace(/[^0-9+]/g, '')}`}
+                      className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 font-medium whitespace-nowrap transition"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      {ct.phone}
+                    </a>
+                  )}
+                </div>
+                <div className="text-slate-300 leading-relaxed">{ct.role_desc}</div>
+                <div className="text-slate-400">地址：{ct.address}</div>
+                {ct.notes && <div className="text-amber-200/80">備註：{ct.notes}</div>}
+              </div>
+            ))}
+          </div>
+
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h2 className="text-base font-bold text-white">旅級軍墓勤務跨業管分工速查</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              {[
+                { role: '人事科（參一・主導）', desc: '傷亡名冊核對、交接點遺物清點與三方簽收、A4 三聯單存查、戰後起掘核對與撫卹結案。' },
+                { role: '後勤科（參四・物動冷鏈）', desc: '盤點責任區民間冷凍車與備援冷庫、預屯屍袋標籤消毒粉、調度獨立發電冷凍車（嚴禁與糧水衛材混裝）。' },
+                { role: '作戰科（參三・安全管制）', desc: '審核交接點選址（避開主攻軸線）、派遣夜間後送護衛兵力、管制旅長「緊急臨時埋葬」核定與座標圖資。' },
+                { role: '軍醫／衛生連（判定防疫）', desc: '執行死亡判定、指導屍袋外部消毒、確保遺體暫存區與野戰救護站傷患動線完全實體區隔。' },
+                { role: '政戰部門（士氣心輔）', desc: '督導交接點「視線隔離」落實度、對協助搬運與點交官兵實施心理減壓與追蹤輔導、管控傷亡資訊防範認知戰。' },
+                { role: '各作戰營／連（前線 20%）', desc: '僅執行陣亡確認、名牌留帶雙片、拍照與數位座標回報、裝袋與遺物封存，完成即回歸作戰。' },
+              ].map((item) => (
+                <div key={item.role} className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3.5 space-y-1">
+                  <div className="font-semibold text-sky-300">{item.role}</div>
+                  <div className="text-slate-300 leading-relaxed">{item.desc}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 彈窗：三段式遺體與遺物點交數位檢核表（對應附件二全部欄位） */}
+      {/* ================================================================= */}
+      {editingCase && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
+          <form
+            onSubmit={handleSaveCase}
+            className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl"
+          >
+            <div className="sticky top-0 z-10 bg-slate-900 px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  軍墓三段式點交表 — {editingCase.case_no}
+                </h2>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  {editingCase.rank} {editingCase.person_name} ·{' '}
+                  {getUnitFullPath(bundle.units, editingCase.unit_id)}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingCase(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 text-xs">
+              {/* 流程階段選擇 */}
+              <div>
+                <label className="block font-semibold text-slate-200 mb-1.5">
+                  目前處置階段 *
+                </label>
+                <select
+                  value={editingCase.stage}
+                  onChange={(e) =>
+                    setEditingCase({ ...editingCase, stage: e.target.value as MortuaryStage })
+                  }
+                  style={{ colorScheme: 'dark' }}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                >
+                  {MORTUARY_STAGES.map((st) => (
+                    <option key={st.key} value={st.key} className="bg-slate-900 text-white">
+                      {st.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 區塊一：前線初處 20% */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="font-bold text-amber-300">一、前線初處與遺體識別檢核（20%）</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {[
+                    { key: 'roster_verified', label: '已核對兵籍名冊' },
+                    { key: 'dogtag_left_on_body', label: '兵籍名牌 1 片已留置遺體' },
+                    { key: 'dogtag_attached_form', label: '兵籍名牌 1 片已附表後送' },
+                    { key: 'photo_recorded', label: '已拍照存證（面容／名牌／座標）' },
+                    { key: 'medic_confirmed', label: '軍醫／救護人員已確認死亡' },
+                  ].map((chkItem) => (
+                    <label key={chkItem.key} className="flex items-center gap-2 text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingCase[chkItem.key as keyof MortuaryCase])}
+                        onChange={(e) =>
+                          setEditingCase({
+                            ...editingCase,
+                            [chkItem.key]: e.target.checked,
+                          })
+                        }
+                        className="accent-sky-500"
+                      />
+                      <span>{chkItem.label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-slate-400 mb-1">遺體狀態</label>
+                    <select
+                      value={editingCase.body_condition}
+                      onChange={(e) =>
+                        setEditingCase({
+                          ...editingCase,
+                          body_condition: e.target.value === 'partial' ? 'partial' : 'intact',
+                        })
+                      }
+                      style={{ colorScheme: 'dark' }}
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    >
+                      <option value="intact" className="bg-slate-900 text-white">完整</option>
+                      <option value="partial" className="bg-slate-900 text-white">殘缺</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">判定醫官／救護人</label>
+                    <input
+                      type="text"
+                      value={editingCase.medic_name}
+                      onChange={(e) => setEditingCase({ ...editingCase, medic_name: e.target.value })}
+                      placeholder="例：衛生連 陳醫官"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">存證照片編號</label>
+                    <input
+                      type="text"
+                      value={editingCase.photo_ref}
+                      onChange={(e) => setEditingCase({ ...editingCase, photo_ref: e.target.value })}
+                      placeholder="例：IMG-001.jpg"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 例外：緊急臨時埋葬核定欄（僅於 temp_burial 時顯示） */}
+              {editingCase.stage === 'temp_burial' && (
+                <div className="bg-purple-950/30 border border-purple-500/40 rounded-xl p-4 space-y-3">
+                  <div className="font-bold text-purple-300">
+                    例外管制：孤立逾 48 小時緊急臨時埋葬（須旅長以上主官核定）
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-slate-300 mb-1">核定主官職稱與姓名 *</label>
+                      <input
+                        type="text"
+                        required
+                        value={editingCase.burial_approved_by}
+                        onChange={(e) =>
+                          setEditingCase({
+                            ...editingCase,
+                            burial_approved_by: e.target.value,
+                            burial_approved_at: editingCase.burial_approved_at || new Date().toISOString(),
+                          })
+                        }
+                        placeholder="例：模擬聯兵旅 旅長 ○○○ 上校"
+                        className="w-full rounded-lg bg-slate-900 border border-purple-500/50 px-2.5 py-1.5 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1">墓位 MGRS 座標</label>
+                      <input
+                        type="text"
+                        value={editingCase.burial_mgrs}
+                        onChange={(e) => setEditingCase({ ...editingCase, burial_mgrs: e.target.value })}
+                        placeholder="51RUQ ..."
+                        className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 mb-1">墓位地標／略圖說明（供戰後起掘）</label>
+                    <input
+                      type="text"
+                      value={editingCase.burial_map_notes}
+                      onChange={(e) =>
+                        setEditingCase({ ...editingCase, burial_map_notes: e.target.value })
+                      }
+                      placeholder="例：北側防風林大榕樹東北方 15 公尺，立木樁標記"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* 區塊二：個人遺物清點與封存 */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="font-bold text-sky-300">二、個人遺物清點與防水封存</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                  <div>
+                    <label className="block text-slate-400 mb-1">遺物防水封口袋編號</label>
+                    <input
+                      type="text"
+                      value={editingCase.belongings_bag_no}
+                      onChange={(e) =>
+                        setEditingCase({ ...editingCase, belongings_bag_no: e.target.value })
+                      }
+                      placeholder="例：BAG-1151208-001"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-slate-200 cursor-pointer pt-4">
+                    <input
+                      type="checkbox"
+                      checked={editingCase.belongings_tag_matched}
+                      onChange={(e) =>
+                        setEditingCase({ ...editingCase, belongings_tag_matched: e.target.checked })
+                      }
+                      className="accent-sky-500"
+                    />
+                    <span>與遺體外部防水標籤編號一致</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { key: 'has_military_id', label: '軍人身分證' },
+                    { key: 'has_national_id', label: '國民身分證' },
+                    { key: 'has_health_card', label: '健保卡' },
+                    { key: 'no_belongings', label: '無隨身遺物' },
+                  ].map((item) => (
+                    <label key={item.key} className="flex items-center gap-1.5 text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(
+                          editingCase.belongings_data[item.key as keyof typeof editingCase.belongings_data]
+                        )}
+                        onChange={(e) =>
+                          setEditingCase({
+                            ...editingCase,
+                            belongings_data: {
+                              ...editingCase.belongings_data,
+                              [item.key]: e.target.checked,
+                            },
+                          })
+                        }
+                        className="accent-sky-500"
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-slate-400 mb-1">現金（新臺幣元）</label>
+                    <input
+                      type="text"
+                      value={editingCase.belongings_data.cash_twd}
+                      onChange={(e) =>
+                        setEditingCase({
+                          ...editingCase,
+                          belongings_data: { ...editingCase.belongings_data, cash_twd: e.target.value },
+                        })
+                      }
+                      placeholder="1250"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">手機廠牌／顏色</label>
+                    <input
+                      type="text"
+                      value={editingCase.belongings_data.phone_desc}
+                      onChange={(e) =>
+                        setEditingCase({
+                          ...editingCase,
+                          belongings_data: { ...editingCase.belongings_data, phone_desc: e.target.value },
+                        })
+                      }
+                      placeholder="黑色智慧手機"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">其他個人物品</label>
+                    <input
+                      type="text"
+                      value={editingCase.belongings_data.personal_items}
+                      onChange={(e) =>
+                        setEditingCase({
+                          ...editingCase,
+                          belongings_data: {
+                            ...editingCase.belongings_data,
+                            personal_items: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="皮夾、戒指、鑰匙..."
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 區塊三：旅交接點、冷鏈載具與目的地防呆 */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="font-bold text-emerald-300">三、旅交接點防疫與冷鏈載具檢核</div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-slate-400 mb-1">旅級軍民交接點</label>
+                    <select
+                      value={editingCase.handover_point_id ?? ''}
+                      onChange={(e) => {
+                        const hp = bundle.mortuaryHandoverPoints.find((p) => p.id === e.target.value);
+                        setEditingCase({
+                          ...editingCase,
+                          handover_point_id: hp?.id ?? null,
+                          handover_point_label: hp ? `${hp.code} ${hp.name}` : '',
+                        });
+                      }}
+                      style={{ colorScheme: 'dark' }}
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    >
+                      <option value="" className="bg-slate-900 text-white">尚未指定交接點</option>
+                      {bundle.mortuaryHandoverPoints.map((hp) => (
+                        <option key={hp.id} value={hp.id} className="bg-slate-900 text-white">
+                          [{hp.code}] {hp.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-400 mb-1">
+                      後送目的地（防呆鎖定：僅限甲類／乙-1類）
+                    </label>
+                    <select
+                      value={editingCase.destination_facility_id ?? ''}
+                      onChange={(e) => {
+                        const fac = bundle.mortuaryFacilities.find((f) => f.id === e.target.value);
+                        setEditingCase({
+                          ...editingCase,
+                          destination_facility_id: fac?.id ?? null,
+                          destination_facility_name: fac?.name ?? '',
+                        });
+                      }}
+                      style={{ colorScheme: 'dark' }}
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    >
+                      <option value="" className="bg-slate-900 text-white">尚未指派目的地</option>
+                      {bundle.mortuaryFacilities.map((fac) => (
+                        <option
+                          key={fac.id}
+                          value={fac.id}
+                          disabled={!fac.allow_cold_chain_dropoff}
+                          className="bg-slate-900 text-white"
+                        >
+                          {fac.allow_cold_chain_dropoff
+                            ? `[${fac.tier}] ${fac.name}（餘 ${Math.max(0, fac.freezer_capacity - fac.freezer_occupied)} 櫃）`
+                            : `⛔ [禁送] ${fac.name}（無冰櫃）`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    { key: 'body_bag_sealed', label: '屍袋已密封' },
+                    { key: 'external_tag_secured', label: '外部防水標籤繫妥' },
+                    { key: 'external_disinfected', label: '外部已完成消毒' },
+                    { key: 'generator_ok', label: '獨立發電機運作正常' },
+                    { key: 'no_food_med_mixing', label: '確認未與糧水衛材混裝' },
+                  ].map((item) => (
+                    <label key={item.key} className="flex items-center gap-1.5 text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingCase[item.key as keyof MortuaryCase])}
+                        onChange={(e) =>
+                          setEditingCase({ ...editingCase, [item.key]: e.target.checked })
+                        }
+                        className="accent-emerald-500"
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="block text-slate-400 mb-1">冷凍車車牌</label>
+                    <input
+                      type="text"
+                      value={editingCase.carrier_plate}
+                      onChange={(e) => setEditingCase({ ...editingCase, carrier_plate: e.target.value })}
+                      placeholder="KLC-8821"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">駕駛姓名</label>
+                    <input
+                      type="text"
+                      value={editingCase.carrier_driver}
+                      onChange={(e) => setEditingCase({ ...editingCase, carrier_driver: e.target.value })}
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">駕駛電話</label>
+                    <input
+                      type="text"
+                      value={editingCase.carrier_phone}
+                      onChange={(e) => setEditingCase({ ...editingCase, carrier_phone: e.target.value })}
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">上車車溫 (°C)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={editingCase.cabin_temp_c ?? ''}
+                      onChange={(e) =>
+                        setEditingCase({
+                          ...editingCase,
+                          cabin_temp_c: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="-18"
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 區塊四：三方點交簽收與結案心輔 */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="font-bold text-white">四、三方點交簽收與戰後心輔結案</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="space-y-1.5 bg-slate-900/70 p-2.5 rounded-lg border border-slate-800">
+                    <div className="font-semibold text-sky-300">① 移交方（旅點交官）</div>
+                    <input
+                      type="text"
+                      value={editingCase.handover_officer_name}
+                      onChange={(e) =>
+                        setEditingCase({ ...editingCase, handover_officer_name: e.target.value })
+                      }
+                      placeholder="點交官級職姓名"
+                      className="w-full rounded bg-slate-950 border border-slate-700 px-2 py-1 text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingCase({
+                          ...editingCase,
+                          handover_signed_at: new Date().toISOString(),
+                        })
+                      }
+                      className="w-full py-1 rounded bg-slate-800 hover:bg-sky-600 text-slate-200 hover:text-white"
+                    >
+                      {editingCase.handover_signed_at
+                        ? `已簽 ${formatDateTime(editingCase.handover_signed_at)}`
+                        : '點擊記錄移交時間'}
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5 bg-slate-900/70 p-2.5 rounded-lg border border-slate-800">
+                    <div className="font-semibold text-amber-300">② 承運方（駕駛／押車）</div>
+                    <input
+                      type="text"
+                      value={editingCase.carrier_signer_name}
+                      onChange={(e) =>
+                        setEditingCase({ ...editingCase, carrier_signer_name: e.target.value })
+                      }
+                      placeholder="駕駛或押車官姓名"
+                      className="w-full rounded bg-slate-950 border border-slate-700 px-2 py-1 text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingCase({
+                          ...editingCase,
+                          carrier_signed_at: new Date().toISOString(),
+                        })
+                      }
+                      className="w-full py-1 rounded bg-slate-800 hover:bg-sky-600 text-slate-200 hover:text-white"
+                    >
+                      {editingCase.carrier_signed_at
+                        ? `已簽 ${formatDateTime(editingCase.carrier_signed_at)}`
+                        : '點擊記錄上車簽收'}
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5 bg-slate-900/70 p-2.5 rounded-lg border border-slate-800">
+                    <div className="font-semibold text-emerald-300">③ 接收方（民政／後備）</div>
+                    <input
+                      type="text"
+                      value={editingCase.receiver_signer_name}
+                      onChange={(e) =>
+                        setEditingCase({ ...editingCase, receiver_signer_name: e.target.value })
+                      }
+                      placeholder="接收機關與簽收人"
+                      className="w-full rounded bg-slate-950 border border-slate-700 px-2 py-1 text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingCase({
+                          ...editingCase,
+                          receiver_signed_at: new Date().toISOString(),
+                        })
+                      }
+                      className="w-full py-1 rounded bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white"
+                    >
+                      {editingCase.receiver_signed_at
+                        ? `已簽 ${formatDateTime(editingCase.receiver_signed_at)}`
+                        : '點擊記錄民政接管'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-4 pt-1">
+                  {[
+                    { key: 'belongings_returned', label: '遺物已發還家屬' },
+                    { key: 'pension_settled', label: '陣亡撫卹已核定' },
+                    { key: 'counseling_needed', label: '列管協勤搬運官兵政戰心輔' },
+                  ].map((item) => (
+                    <label key={item.key} className="flex items-center gap-1.5 text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingCase[item.key as keyof MortuaryCase])}
+                        onChange={(e) =>
+                          setEditingCase({ ...editingCase, [item.key]: e.target.checked })
+                        }
+                        className="accent-sky-500"
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1">處置備註／政戰心輔追蹤說明</label>
+                  <textarea
+                    rows={2}
+                    value={editingCase.notes}
+                    onChange={(e) => setEditingCase({ ...editingCase, notes: e.target.value })}
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-slate-900 px-5 py-3.5 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setEditingCase(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {busy ? '儲存中...' : '儲存點交檢核資料'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

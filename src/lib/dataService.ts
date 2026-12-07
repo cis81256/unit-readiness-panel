@@ -15,6 +15,11 @@ import {
   type DashboardBundle,
   type EquipmentCategory,
   type EquipmentStatus,
+  type MortuaryCase,
+  type MortuaryColdChainAsset,
+  type MortuaryContact,
+  type MortuaryFacility,
+  type MortuaryHandoverPoint,
   type PersonnelState,
   type PersonnelStatus,
   type PersonnelStatusEvent,
@@ -25,7 +30,7 @@ import {
   type UserProfile,
 } from '../types';
 
-const DEMO_STORE_KEY = 'unit_readiness_demo_store_v3';
+const DEMO_STORE_KEY = 'unit_readiness_demo_store_v4';
 
 export function loadDemoStore(): DemoStore {
   try {
@@ -36,7 +41,8 @@ export function loadDemoStore(): DemoStore {
         parsed &&
         Array.isArray(parsed.units) &&
         Array.isArray(parsed.users) &&
-        Array.isArray(parsed.roster)
+        Array.isArray(parsed.roster) &&
+        Array.isArray(parsed.mortuaryCases)
       ) {
         return parsed;
       }
@@ -158,39 +164,78 @@ async function fetchAllRosterRows(): Promise<{ data: RosterMember[]; error: stri
 export async function fetchDashboardBundle(profile: UserProfile): Promise<DashboardBundle> {
   if (isSupabaseConfigured && supabase) {
     const canRoster = canViewModule(profile, 'roster');
-    const [unitsRes, manningRes, personnelRes, equipmentRes, rosterRes, eventsRes] =
-      await Promise.all([
-        supabase
-          .from('units')
-          .select('*')
-          .order('sort_order', { ascending: true })
-          .order('code', { ascending: true }),
-        canViewModule(profile, 'manning')
-          ? supabase.from('unit_manning').select('*')
-          : Promise.resolve({ data: [] as UnitManning[], error: null }),
-        canViewModule(profile, 'personnel')
-          ? supabase.from('personnel_status').select('*')
-          : Promise.resolve({ data: [] as PersonnelStatus[], error: null }),
-        canViewModule(profile, 'equipment')
-          ? supabase.from('equipment_status').select('*')
-          : Promise.resolve({ data: [] as EquipmentStatus[], error: null }),
-        canRoster
-          ? fetchAllRosterRows()
-          : Promise.resolve({ data: [] as RosterMember[], error: null }),
-        canRoster
-          ? supabase
-              .from('personnel_status_events')
-              .select('*')
-              .order('event_time', { ascending: false })
-              .limit(120)
-          : Promise.resolve({ data: [] as PersonnelStatusEvent[], error: null }),
-      ]);
+    const canMortuary = canViewModule(profile, 'mortuary');
+    const [
+      unitsRes,
+      manningRes,
+      personnelRes,
+      equipmentRes,
+      rosterRes,
+      eventsRes,
+      mCasesRes,
+      mFacRes,
+      mColdRes,
+      mHpRes,
+      mContactsRes,
+    ] = await Promise.all([
+      supabase
+        .from('units')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('code', { ascending: true }),
+      canViewModule(profile, 'manning')
+        ? supabase.from('unit_manning').select('*')
+        : Promise.resolve({ data: [] as UnitManning[], error: null }),
+      canViewModule(profile, 'personnel')
+        ? supabase.from('personnel_status').select('*')
+        : Promise.resolve({ data: [] as PersonnelStatus[], error: null }),
+      canViewModule(profile, 'equipment')
+        ? supabase.from('equipment_status').select('*')
+        : Promise.resolve({ data: [] as EquipmentStatus[], error: null }),
+      canRoster
+        ? fetchAllRosterRows()
+        : Promise.resolve({ data: [] as RosterMember[], error: null }),
+      canRoster
+        ? supabase
+            .from('personnel_status_events')
+            .select('*')
+            .order('event_time', { ascending: false })
+            .limit(120)
+        : Promise.resolve({ data: [] as PersonnelStatusEvent[], error: null }),
+      canMortuary
+        ? supabase
+            .from('mortuary_cases')
+            .select('*')
+            .order('death_time', { ascending: false })
+        : Promise.resolve({ data: [] as MortuaryCase[], error: null }),
+      canMortuary
+        ? supabase
+            .from('mortuary_facilities')
+            .select('*')
+            .order('sort_order', { ascending: true })
+        : Promise.resolve({ data: [] as MortuaryFacility[], error: null }),
+      canMortuary
+        ? supabase
+            .from('mortuary_cold_chain_assets')
+            .select('*')
+            .order('axis', { ascending: true })
+        : Promise.resolve({ data: [] as MortuaryColdChainAsset[], error: null }),
+      canMortuary
+        ? supabase
+            .from('mortuary_handover_points')
+            .select('*')
+            .order('code', { ascending: true })
+        : Promise.resolve({ data: [] as MortuaryHandoverPoint[], error: null }),
+      canMortuary
+        ? supabase.from('mortuary_contacts').select('*')
+        : Promise.resolve({ data: [] as MortuaryContact[], error: null }),
+    ]);
 
     if (unitsRes.error) throw new Error(`讀取單位清單失敗：${unitsRes.error.message}`);
     if (manningRes.error) throw new Error(`讀取單位編現失敗：${manningRes.error.message}`);
     if (personnelRes.error) throw new Error(`讀取現員狀態失敗：${personnelRes.error.message}`);
     if (equipmentRes.error) throw new Error(`讀取裝備現況失敗：${equipmentRes.error.message}`);
-    // 兼容尚未執行 v2 migration 的既有資料庫：若名冊表尚未建立則先降級回傳空陣列
+    // 兼容尚未執行 v2/v4 migration 的既有資料庫
     const rosterData = rosterRes.error ? [] : rosterRes.data;
     const eventsData = eventsRes.error ? [] : ((eventsRes.data ?? []) as PersonnelStatusEvent[]);
 
@@ -201,12 +246,18 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       equipment: (equipmentRes.data ?? []) as EquipmentStatus[],
       roster: rosterData,
       statusEvents: eventsData,
+      mortuaryCases: mCasesRes.error ? [] : ((mCasesRes.data ?? []) as MortuaryCase[]),
+      mortuaryFacilities: mFacRes.error ? [] : ((mFacRes.data ?? []) as MortuaryFacility[]),
+      mortuaryColdChain: mColdRes.error ? [] : ((mColdRes.data ?? []) as MortuaryColdChainAsset[]),
+      mortuaryHandoverPoints: mHpRes.error ? [] : ((mHpRes.data ?? []) as MortuaryHandoverPoint[]),
+      mortuaryContacts: mContactsRes.error ? [] : ((mContactsRes.data ?? []) as MortuaryContact[]),
     };
   }
 
   // Demo 模式：套用與 Supabase 相同的階層式權限繼承過濾
   const store = loadDemoStore();
   const accessibleIds = getAccessibleUnitIds(profile, store.units);
+  const canMortuary = canViewModule(profile, 'mortuary');
 
   const visibleUnits =
     canManageUnits(profile) || canManageUsers(profile)
@@ -232,6 +283,13 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
     statusEvents: canViewModule(profile, 'roster')
       ? store.statusEvents.filter((ev) => accessibleIds.has(ev.unit_id))
       : [],
+    mortuaryCases: canMortuary
+      ? store.mortuaryCases.filter((c) => accessibleIds.has(c.unit_id))
+      : [],
+    mortuaryFacilities: canMortuary ? [...store.mortuaryFacilities] : [],
+    mortuaryColdChain: canMortuary ? [...store.mortuaryColdChain] : [],
+    mortuaryHandoverPoints: canMortuary ? [...store.mortuaryHandoverPoints] : [],
+    mortuaryContacts: canMortuary ? [...store.mortuaryContacts] : [],
   };
 }
 
@@ -702,6 +760,98 @@ export async function markRosterMemberStatus(
     store.statusEvents = store.statusEvents.slice(0, 200);
 
     recalcDemoUnitFromRoster(store, member.unit_id, actor.id);
+
+    // 標記死亡時自動於 Demo 模式建立軍墓勤務立案（與線上資料庫 Trigger 一致）
+    if (
+      payload.status === 'deceased' &&
+      !store.mortuaryCases.some((c) => c.roster_id === member.id)
+    ) {
+      const d = new Date(eventTime);
+      const rocDate = `${d.getFullYear() - 1911}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      const seq =
+        store.mortuaryCases.filter((c) => c.case_no.startsWith(`${rocDate}-BDE-`)).length + 1;
+      const caseNo = `${rocDate}-BDE-${String(seq).padStart(3, '0')}`;
+      store.mortuaryCases.unshift({
+        id: genId(),
+        case_no: caseNo,
+        roster_id: member.id,
+        unit_id: member.unit_id,
+        person_name: member.full_name,
+        rank: member.rank,
+        duty_title: member.duty_title,
+        service_no: member.service_no,
+        blood_type: member.blood_type || '未知',
+        death_time: eventTime,
+        death_location: locName,
+        death_lat: lat,
+        death_lng: lng,
+        death_mgrs: mgrs,
+        stage: 'frontline',
+        roster_verified: true,
+        unidentified_code: '',
+        dogtag_left_on_body: false,
+        dogtag_attached_form: false,
+        photo_recorded: false,
+        photo_ref: '',
+        body_condition: 'intact',
+        body_condition_notes: '',
+        medic_confirmed: false,
+        medic_name: '',
+        belongings_bag_no: '',
+        belongings_tag_matched: false,
+        belongings_data: {
+          cash_twd: '',
+          cash_other: '',
+          has_military_id: false,
+          has_national_id: false,
+          has_health_card: false,
+          bank_card_count: 0,
+          phone_desc: '',
+          watch_desc: '',
+          personal_items: '',
+          no_belongings: false,
+        },
+        burial_approved_by: '',
+        burial_approved_at: null,
+        burial_lat: null,
+        burial_lng: null,
+        burial_mgrs: '',
+        burial_map_notes: '',
+        handover_point_id: null,
+        handover_point_label: '',
+        handover_time: null,
+        body_bag_sealed: false,
+        external_tag_secured: false,
+        external_disinfected: false,
+        carrier_plate: '',
+        carrier_driver: '',
+        carrier_phone: '',
+        cabin_temp_c: null,
+        generator_ok: false,
+        no_food_med_mixing: false,
+        destination_facility_id: null,
+        destination_facility_name: '',
+        handover_officer_unit: '',
+        handover_officer_name: '',
+        handover_signed_at: null,
+        carrier_unit_name: '',
+        carrier_signer_name: '',
+        carrier_signed_at: null,
+        receiver_org_name: '',
+        receiver_signer_name: '',
+        receiver_signed_at: null,
+        exhumation_completed: false,
+        belongings_returned: false,
+        pension_settled: false,
+        counseling_needed: false,
+        counseling_notes: '',
+        notes,
+        updated_by: actor.id,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+    }
+
     saveDemoStore(store);
   }
 
@@ -760,6 +910,8 @@ export async function updateUserPermissions(
         can_edit_equipment: target.can_edit_equipment,
         can_view_roster: target.can_view_roster,
         can_edit_roster: target.can_edit_roster,
+        can_view_mortuary: Boolean(target.can_view_mortuary),
+        can_edit_mortuary: Boolean(target.can_edit_mortuary),
         can_manage_units: target.can_manage_units,
         can_manage_users: target.can_manage_users,
       })
@@ -968,6 +1120,147 @@ export async function deleteUnit(actor: UserProfile, unit: Unit): Promise<void> 
     unit_id: null,
     unit_name: unit.name,
     summary: `刪除單位 [${unit.code}] ${unit.name} 及其所屬編現、名冊與裝備資料`,
+  });
+}
+
+// ============================================================================
+// 模組 5：軍墓勤務管制（三段式交接、冷鏈車隊現勘、葬務場地防呆量能）
+// ============================================================================
+
+export async function saveMortuaryCase(
+  actor: UserProfile,
+  unitName: string,
+  payload: MortuaryCase
+): Promise<void> {
+  const { id, created_at: _c, updated_at: _u, ...fields } = payload;
+  const clean = {
+    ...fields,
+    updated_by: actor.id,
+  };
+
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('mortuary_cases')
+      .update(clean)
+      .eq('id', id);
+    if (error) throw new Error(`儲存軍墓點交案件失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const idx = store.mortuaryCases.findIndex((c) => c.id === id);
+    if (idx < 0) throw new Error('找不到該軍墓點交案件');
+    store.mortuaryCases[idx] = {
+      ...payload,
+      updated_by: actor.id,
+      updated_at: new Date().toISOString(),
+    };
+    saveDemoStore(store);
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'mortuary',
+    action: '更新軍墓點交案件',
+    unit_id: payload.unit_id,
+    unit_name: unitName,
+    summary: `單號 ${payload.case_no}（${payload.rank} ${payload.person_name}）階段：${payload.stage}${payload.destination_facility_name ? `｜目的地：${payload.destination_facility_name}` : ''}`,
+  });
+}
+
+export async function updateMortuaryFacilityOccupancy(
+  actor: UserProfile,
+  facility: MortuaryFacility,
+  occupied: number
+): Promise<void> {
+  const cleanOccupied = Math.max(0, Math.min(facility.freezer_capacity, Math.floor(occupied)));
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('mortuary_facilities')
+      .update({ freezer_occupied: cleanOccupied })
+      .eq('id', facility.id);
+    if (error) throw new Error(`更新冰櫃佔用數失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const idx = store.mortuaryFacilities.findIndex((f) => f.id === facility.id);
+    if (idx >= 0) {
+      store.mortuaryFacilities[idx] = {
+        ...store.mortuaryFacilities[idx],
+        freezer_occupied: cleanOccupied,
+      };
+      saveDemoStore(store);
+    }
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'mortuary',
+    action: '更新葬務場地冰櫃量能',
+    unit_id: null,
+    unit_name: facility.name,
+    summary: `冰櫃佔用：${cleanOccupied} / ${facility.freezer_capacity} 櫃`,
+  });
+}
+
+export async function toggleColdChainSurveyed(
+  actor: UserProfile,
+  asset: MortuaryColdChainAsset,
+  surveyed: boolean
+): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('mortuary_cold_chain_assets')
+      .update({ surveyed })
+      .eq('id', asset.id);
+    if (error) throw new Error(`更新冷鏈現勘狀態失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const idx = store.mortuaryColdChain.findIndex((a) => a.id === asset.id);
+    if (idx >= 0) {
+      store.mortuaryColdChain[idx] = { ...store.mortuaryColdChain[idx], surveyed };
+      saveDemoStore(store);
+    }
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'mortuary',
+    action: '更新冷鏈現勘檢核',
+    unit_id: null,
+    unit_name: asset.vendor_name,
+    summary: `${asset.vendor_name}：${surveyed ? '已完成實地現勘' : '改為待現勘'}`,
+  });
+}
+
+export async function updateHandoverPointStatus(
+  actor: UserProfile,
+  hp: MortuaryHandoverPoint,
+  status: MortuaryHandoverPoint['status']
+): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('mortuary_handover_points')
+      .update({ status })
+      .eq('id', hp.id);
+    if (error) throw new Error(`更新交接點狀態失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const idx = store.mortuaryHandoverPoints.findIndex((p) => p.id === hp.id);
+    if (idx >= 0) {
+      store.mortuaryHandoverPoints[idx] = { ...store.mortuaryHandoverPoints[idx], status };
+      saveDemoStore(store);
+    }
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'mortuary',
+    action: '更新軍民交接點狀態',
+    unit_id: null,
+    unit_name: hp.name,
+    summary: `[${hp.code}] 狀態變更為 ${status}`,
   });
 }
 
