@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   UserSquare2,
   Plus,
@@ -16,6 +16,8 @@ import {
   X,
   Save,
   Radio,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   createRosterMember,
@@ -30,6 +32,7 @@ import {
   buildUnitTreeList,
   canEditModule,
   formatDateTime,
+  formatPercent,
   getPersonnelStateMeta,
   getScopedUnits,
   getUnitFullPath,
@@ -67,6 +70,8 @@ export function RosterModule({
   const [subTab, setSubTab] = useState<'list' | 'events'>('list');
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState<PersonnelState | 'ALL'>('ALL');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 50;
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -141,6 +146,25 @@ export function RosterModule({
       );
     });
   }, [scopedRoster, statusFilter, searchText, bundle.units]);
+
+  const scopedAuthorized = useMemo(
+    () =>
+      bundle.manning
+        .filter((m) => scopedIds.has(m.unit_id))
+        .reduce((sum, m) => sum + m.authorized_count, 0),
+    [bundle.manning, scopedIds]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedUnitId, statusFilter, searchText]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRoster.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedRoster = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredRoster.slice(start, start + PAGE_SIZE);
+  }, [filteredRoster, safePage]);
 
   const stateCounts = useMemo(() => {
     const counts: Record<PersonnelState, number> = {
@@ -473,8 +497,15 @@ export function RosterModule({
               : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
           }`}
         >
-          <div className="text-xs text-slate-400">名冊合計</div>
-          <div className="mt-1 text-xl font-bold tabular-nums">{scopedRoster.length}</div>
+          <div className="text-xs text-slate-400">名冊實有／法定編制</div>
+          <div className="mt-1 text-xl font-bold tabular-nums">
+            {scopedRoster.length.toLocaleString()}
+            {scopedAuthorized > 0 && (
+              <span className="text-xs font-normal text-slate-400 ml-1">
+                / {scopedAuthorized.toLocaleString()}（{formatPercent(scopedRoster.length, scopedAuthorized)}）
+              </span>
+            )}
+          </div>
         </button>
 
         {PERSONNEL_STATES.map((st) => {
@@ -608,7 +639,7 @@ export function RosterModule({
                     </td>
                   </tr>
                 ) : (
-                  filteredRoster.map((m) => {
+                  paginatedRoster.map((m) => {
                     const st = getPersonnelStateMeta(m.status);
                     const unitPath = getUnitFullPath(bundle.units, m.unit_id);
                     const mapsUrl = buildGoogleMapsUrl(m.latitude, m.longitude, m.location_name);
@@ -778,6 +809,55 @@ export function RosterModule({
               </tbody>
             </table>
           </div>
+
+          {filteredRoster.length > PAGE_SIZE && (
+            <div className="px-4 py-3 bg-slate-950/60 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+              <div className="tabular-nums">
+                顯示第 {(safePage - 1) * PAGE_SIZE + 1}–
+                {Math.min(safePage * PAGE_SIZE, filteredRoster.length)} 筆，共{' '}
+                <strong className="text-slate-200">{filteredRoster.length.toLocaleString()}</strong> 筆人員資料
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage(1)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200"
+                >
+                  首頁
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  上一頁
+                </button>
+                <span className="px-2 tabular-nums text-slate-300">
+                  第 {safePage} / {totalPages} 頁
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200"
+                >
+                  下一頁
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage(totalPages)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200"
+                >
+                  末頁
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         /* 頁籤 2：狀態異動歷程與定位紀錄 */
@@ -1077,7 +1157,11 @@ export function RosterModule({
                       canEditModule(profile, 'roster', item.unit.id, bundle.units)
                     )
                     .map((item) => (
-                      <option key={item.unit.id} value={item.unit.id} className="bg-slate-900">
+                      <option
+                        key={item.unit.id}
+                        value={item.unit.id}
+                        className="bg-slate-900 text-white"
+                      >
                         {'　'.repeat(item.depth)}
                         {item.depth > 0 ? '└ ' : ''}[{item.unit.code}] {item.unit.name}
                       </option>
@@ -1148,7 +1232,7 @@ export function RosterModule({
                     className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
                   >
                     {BLOOD_TYPES.map((bt) => (
-                      <option key={bt} value={bt} className="bg-slate-900">
+                      <option key={bt} value={bt} className="bg-slate-900 text-white">
                         {bt}
                       </option>
                     ))}

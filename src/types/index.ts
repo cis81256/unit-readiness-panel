@@ -93,7 +93,8 @@ export type EquipmentCategory =
   | 'tank'
   | 'armored_vehicle'
   | 'artillery'
-  | 'wheeled_vehicle';
+  | 'wheeled_vehicle'
+  | 'uav';
 
 export const EQUIPMENT_CATEGORIES: {
   key: EquipmentCategory;
@@ -104,6 +105,7 @@ export const EQUIPMENT_CATEGORIES: {
   { key: 'armored_vehicle', label: '甲車', shortLabel: '甲車' },
   { key: 'artillery', label: '砲車', shortLabel: '砲車' },
   { key: 'wheeled_vehicle', label: '輪車', shortLabel: '輪車' },
+  { key: 'uav', label: '無人機', shortLabel: '無人機' },
 ];
 
 export type ModuleKey = 'manning' | 'personnel' | 'equipment' | 'roster';

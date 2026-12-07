@@ -539,7 +539,7 @@ export function AdminUsersPanel({
                           editKey: 'can_edit_personnel' as const,
                         },
                         {
-                          label: '主戰裝備現況（戰車、甲車、砲車、輪車）',
+                          label: '主戰裝備現況（戰車、甲車、砲車、輪車、無人機）',
                           viewKey: 'can_view_equipment' as const,
                           editKey: 'can_edit_equipment' as const,
                         },

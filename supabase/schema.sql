@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS public.personnel_status (
 CREATE TABLE IF NOT EXISTS public.equipment_status (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   unit_id UUID NOT NULL REFERENCES public.units(id) ON DELETE CASCADE,
-  category TEXT NOT NULL CHECK (category IN ('tank', 'armored_vehicle', 'artillery', 'wheeled_vehicle')),
+  category TEXT NOT NULL CHECK (category IN ('tank', 'armored_vehicle', 'artillery', 'wheeled_vehicle', 'uav')),
   total_count INTEGER NOT NULL DEFAULT 0 CHECK (total_count >= 0),
   operational_count INTEGER NOT NULL DEFAULT 0 CHECK (operational_count >= 0 AND operational_count <= total_count),
   notes TEXT NOT NULL DEFAULT '',
@@ -187,7 +187,8 @@ BEGIN
     (NEW.id, 'tank'),
     (NEW.id, 'armored_vehicle'),
     (NEW.id, 'artillery'),
-    (NEW.id, 'wheeled_vehicle')
+    (NEW.id, 'wheeled_vehicle'),
+    (NEW.id, 'uav')
   ON CONFLICT DO NOTHING;
   RETURN NEW;
 END;

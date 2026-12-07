@@ -201,64 +201,212 @@ interface UnitSeedDef {
   severe?: number;
   deceased?: number;
   missing?: number;
-  eq: [number, number, number, number, number, number, number, number]; // tank T/O, armored T/O, artillery T/O, wheeled T/O
+  // tank T/O, armored T/O, artillery T/O, wheeled T/O, uav T/O
+  eq: [number, number, number, number, number, number, number, number, number, number];
+}
+
+// 依單位屬性提供擬真的職務、階級與編制專長範本，用於補齊與現員完全對應的名冊人員
+const ROLE_TEMPLATES: Record<string, { rank: string; duty: string; mos: string }[]> = {
+  BDE: [
+    { rank: '少校', duty: '作戰參謀官', mos: '聯合作戰計畫' },
+    { rank: '上尉', duty: '情報參謀官', mos: '戰場情資研析' },
+    { rank: '上尉', duty: '後勤參謀官', mos: '野戰後勤補給' },
+    { rank: '上士', duty: '指揮所作業士', mos: '指管通情作業' },
+    { rank: '中士', duty: '參謀文書士', mos: '幕僚作業支援' },
+  ],
+  HQ: [
+    { rank: '上尉', duty: '副連長', mos: '指揮所勤務' },
+    { rank: '上士', duty: '警衛班長', mos: '指揮所警戒' },
+    { rank: '中士', duty: '通資支援士', mos: '野戰通訊架設' },
+    { rank: '下士', duty: '食勤班副班長', mos: '野戰炊事補給' },
+    { rank: '上等兵', duty: '警衛兵', mos: '陣地警戒守備' },
+    { rank: '一等兵', duty: '駕駛兵', mos: '行政輪車駕駛' },
+  ],
+  SIG: [
+    { rank: '中尉', duty: '通信排長', mos: '戰術網路規畫' },
+    { rank: '上士', duty: '節點作業班長', mos: '微波中繼通聯' },
+    { rank: '中士', duty: '資安通資士', mos: '加密電台維運' },
+    { rank: '下士', duty: '有線架設士', mos: '野戰光纖佈線' },
+    { rank: '上等兵', duty: '無線電作業兵', mos: '戰術無線電操作' },
+  ],
+  MNT: [
+    { rank: '中尉', duty: '保修排長', mos: '野戰三級保修' },
+    { rank: '上士', duty: '履帶保修班長', mos: '裝甲車動力修護' },
+    { rank: '中士', duty: '輪車修護士', mos: '重型輪車檢修' },
+    { rank: '下士', duty: '火砲兵工士', mos: '火砲暨觀瞄校修' },
+    { rank: '上等兵', duty: '救濟車作業兵', mos: '戰場拖救回收' },
+  ],
+  ENG: [
+    { rank: '中尉', duty: '工兵排長', mos: '機動與反機動' },
+    { rank: '上士', duty: '爆破開障班長', mos: '障礙排除爆破' },
+    { rank: '中士', duty: '架橋作業士', mos: '野戰浮橋架設' },
+    { rank: '下士', duty: '重機械操作士', mos: '工兵裝具操作' },
+    { rank: '上等兵', duty: '工兵作業兵', mos: '野戰工事構築' },
+  ],
+  UAV: [
+    { rank: '中尉', duty: '飛行分隊長', mos: '無人機任務指揮' },
+    { rank: '上士', duty: '飛控督導士', mos: '定翼無人機飛控' },
+    { rank: '中士', duty: '導控操作士', mos: '旋翼偵照飛控' },
+    { rank: '下士', duty: '情資判讀士', mos: '空拍影像目標標定' },
+    { rank: '上等兵', duty: '機體維護兵', mos: '無人機起降保修' },
+  ],
+  BN: [
+    { rank: '中校', duty: '營長', mos: '合成營作戰指揮' },
+    { rank: '少校', duty: '副營長', mos: '營級戰術協調' },
+    { rank: '上尉', duty: '營作戰官', mos: '聯兵營火力協調' },
+    { rank: '上士', duty: '營部作業士', mos: '營指揮所指管' },
+    { rank: '中士', duty: '營部通信士', mos: '營級無線電通聯' },
+  ],
+  SPT: [
+    { rank: '中尉', duty: '補給排長', mos: '彈藥油料補給' },
+    { rank: '上士', duty: '保修班長', mos: '二級野戰保修' },
+    { rank: '中士', duty: '衛勤救護士', mos: '戰傷救護後送' },
+    { rank: '下士', duty: '彈藥管理士', mos: '彈藥前運配發' },
+    { rank: '上等兵', duty: '運輸駕駛兵', mos: '補給卡車駕駛' },
+  ],
+  WPNS: [
+    { rank: '上尉', duty: '火力連長', mos: '營級火力整合' },
+    { rank: '中尉', duty: '副連長', mos: '情監偵任務協調' },
+    { rank: '上士', duty: '射指督導士', mos: '目標獲得與傳遞' },
+    { rank: '中士', duty: '連部通資士', mos: '前觀資料鏈維運' },
+    { rank: '上等兵', duty: '連部勤務兵', mos: '彈藥與車載支援' },
+  ],
+  RECON: [
+    { rank: '中尉', duty: '監偵組長', mos: '裝甲偵察戰術' },
+    { rank: '上士', duty: '偵察副組長', mos: '地面戰場監視' },
+    { rank: '中士', duty: '雷達觀測士', mos: '戰場監視雷達' },
+    { rank: '下士', duty: '偵察通信士', mos: '前觀座標回報' },
+    { rank: '上等兵', duty: '偵察兵', mos: '地形偵察警戒' },
+  ],
+  SNP: [
+    { rank: '上士', duty: '狙擊組長', mos: '精準射擊指揮' },
+    { rank: '中士', duty: '狙擊手', mos: '遠距精準射擊' },
+    { rank: '下士', duty: '觀測手', mos: '彈道風偏測算' },
+    { rank: '上等兵', duty: '警戒掩護兵', mos: '狙擊陣地掩護' },
+  ],
+  MTR: [
+    { rank: '中尉', duty: '迫砲排長', mos: '120迫砲火力指揮' },
+    { rank: '上士', duty: '射擊指揮士', mos: '迫砲射表計算' },
+    { rank: '中士', duty: '砲班班長', mos: '120迫砲操作' },
+    { rank: '下士', duty: '瞄準手', mos: '迫砲諸元裝定' },
+    { rank: '上等兵', duty: '彈藥裝填兵', mos: '迫砲彈藥整備' },
+  ],
+  TK: [
+    { rank: '中尉', duty: '戰車排長', mos: '戰車排戰術指揮' },
+    { rank: '上士', duty: '戰車車長', mos: '主力戰車指揮射擊' },
+    { rank: '中士', duty: '戰車射手', mos: '主砲暨射控系統' },
+    { rank: '下士', duty: '戰車駕駛', mos: '履帶甲車駕駛' },
+    { rank: '上等兵', duty: '裝填手', mos: '戰車彈藥裝填通信' },
+  ],
+  MECH: [
+    { rank: '中尉', duty: '機步排長', mos: '裝甲步兵協同作戰' },
+    { rank: '上士', duty: '甲車車長', mos: '步兵戰鬥車指揮' },
+    { rank: '中士', duty: '步兵班長', mos: '城鎮與野戰攻防' },
+    { rank: '下士', duty: '甲車射手', mos: '機砲與反裝甲操作' },
+    { rank: '上等兵', duty: '機槍手', mos: '班用機槍壓制射擊' },
+    { rank: '一等兵', duty: '步槍兵', mos: '下車戰鬥與突擊' },
+  ],
+  ART: [
+    { rank: '中尉', duty: '砲兵排長', mos: '155自走砲陣地指揮' },
+    { rank: '上士', duty: '砲班班長', mos: '155公厘自走砲操作' },
+    { rank: '中士', duty: '射指計算士', mos: '野戰砲兵射擊指揮' },
+    { rank: '下士', duty: '瞄準手', mos: '火砲方向高低裝定' },
+    { rank: '上等兵', duty: '砲手', mos: '砲彈引信結合裝填' },
+  ],
+};
+
+const SURNAMES = [
+  '陳', '林', '黃', '張', '李', '王', '吳', '劉', '蔡', '楊',
+  '許', '鄭', '謝', '洪', '郭', '邱', '曾', '廖', '賴', '徐',
+  '周', '葉', '蘇', '莊', '呂', '江', '何', '蕭', '羅', '高',
+];
+const GIVEN_1 = [
+  '志', '建', '家', '俊', '冠', '宇', '柏', '承', '彥', '宗',
+  '文', '明', '偉', '哲', '翔', '育', '嘉', '政', '宏', '威',
+  '欣', '佳', '雅', '怡', '婷', '佩', '詩', '品', '子', '睿',
+];
+const GIVEN_2 = [
+  '豪', '宏', '宇', '廷', '翰', '瑋', '傑', '凱', '誠', '峰',
+  '維', '恩', '安', '霖', '軒', '鈞', '堯', '銘', '陽', '翔',
+  '穎', '蓉', '涵', '樺', '宸', '碩', '佑', '辰', '倫', '勳',
+];
+const DEMO_BLOODS = ['O+', 'A+', 'B+', 'AB+', 'O+', 'A+', 'B+', 'O-', 'A-', 'AB-'];
+
+function getRoleTemplateKey(code: string): string {
+  if (code === 'BDE') return 'BDE';
+  if (code === 'BDE-HQ' || code === 'ARTB-HQ') return 'HQ';
+  if (code === 'BDE-SIG') return 'SIG';
+  if (code === 'BDE-MNT') return 'MNT';
+  if (code === 'BDE-ENG') return 'ENG';
+  if (code.endsWith('-UAV')) return 'UAV';
+  if (code === 'CAB1' || code === 'CAB2' || code === 'CAB3' || code === 'ARTB') return 'BN';
+  if (code.endsWith('-SPT')) return 'SPT';
+  if (code.endsWith('-WPNS')) return 'WPNS';
+  if (code.endsWith('-RECON')) return 'RECON';
+  if (code.endsWith('-SNP')) return 'SNP';
+  if (code.endsWith('-MTR')) return 'MTR';
+  if (code.includes('-TK')) return 'TK';
+  if (code.endsWith('-MECH')) return 'MECH';
+  if (code.includes('ARTB-B')) return 'ART';
+  return 'HQ';
 }
 
 export function createInitialDemoStore(): DemoStore {
   const ts = new Date().toISOString();
 
+  // 同屬性單位法定編制完全一致，現員依各單位實際狀況有所不同
   const defs: UnitSeedDef[] = [
     // 旅部
-    { id: DEMO_UNIT_IDS.BDE, code: 'BDE', name: '模擬聯兵旅', level: 'brigade', parent_id: null, description: '虛構演訓用模擬聯兵旅（旅部幕僚組）', sort_order: 1, authorized: 36, current: 34, alive: 34, eq: [0, 0, 2, 2, 0, 0, 8, 8] },
-    // 旅直屬連
-    { id: DEMO_UNIT_IDS.BDE_HQ, code: 'BDE-HQ', name: '旅部連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '指揮所警衛與行政支援', sort_order: 10, authorized: 118, current: 109, alive: 107, minor: 2, eq: [0, 0, 4, 4, 0, 0, 20, 19] },
-    { id: DEMO_UNIT_IDS.BDE_SIG, code: 'BDE-SIG', name: '通信連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '通資電節點與戰術網路維運', sort_order: 11, authorized: 92, current: 85, alive: 84, minor: 1, eq: [0, 0, 4, 4, 0, 0, 18, 17] },
-    { id: DEMO_UNIT_IDS.BDE_MNT, code: 'BDE-MNT', name: '修護連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '野戰三級保修與救濟支援', sort_order: 12, authorized: 108, current: 96, alive: 94, minor: 2, eq: [0, 0, 4, 3, 0, 0, 24, 21] },
-    { id: DEMO_UNIT_IDS.BDE_ENG, code: 'BDE-ENG', name: '工兵連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '機動開障、反機動阻絕與野戰工事', sort_order: 13, authorized: 114, current: 103, alive: 100, minor: 3, eq: [0, 0, 6, 5, 0, 0, 16, 15] },
-    { id: DEMO_UNIT_IDS.BDE_UAV, code: 'BDE-UAV', name: '無人機連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '旅級戰術無人機情監偵與目標獲得', sort_order: 14, authorized: 76, current: 71, alive: 71, eq: [0, 0, 0, 0, 0, 0, 14, 13] },
+    { id: DEMO_UNIT_IDS.BDE, code: 'BDE', name: '模擬聯兵旅', level: 'brigade', parent_id: null, description: '虛構演訓用模擬聯兵旅（旅部幕僚組）', sort_order: 1, authorized: 36, current: 34, alive: 34, eq: [0, 0, 2, 2, 0, 0, 8, 8, 0, 0] },
+    // 旅直屬連（五個不同屬性之獨立連）
+    { id: DEMO_UNIT_IDS.BDE_HQ, code: 'BDE-HQ', name: '旅部連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '指揮所警衛與行政支援', sort_order: 10, authorized: 118, current: 109, alive: 107, minor: 2, eq: [0, 0, 4, 4, 0, 0, 20, 19, 0, 0] },
+    { id: DEMO_UNIT_IDS.BDE_SIG, code: 'BDE-SIG', name: '通信連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '通資電節點與戰術網路維運', sort_order: 11, authorized: 92, current: 85, alive: 84, minor: 1, eq: [0, 0, 4, 4, 0, 0, 18, 17, 0, 0] },
+    { id: DEMO_UNIT_IDS.BDE_MNT, code: 'BDE-MNT', name: '修護連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '野戰三級保修與救濟支援', sort_order: 12, authorized: 108, current: 96, alive: 94, minor: 2, eq: [0, 0, 4, 3, 0, 0, 24, 21, 0, 0] },
+    { id: DEMO_UNIT_IDS.BDE_ENG, code: 'BDE-ENG', name: '工兵連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '機動開障、反機動阻絕與野戰工事', sort_order: 13, authorized: 114, current: 103, alive: 100, minor: 3, eq: [0, 0, 6, 5, 0, 0, 16, 15, 2, 2] },
+    { id: DEMO_UNIT_IDS.BDE_UAV, code: 'BDE-UAV', name: '無人機連', level: 'company', parent_id: DEMO_UNIT_IDS.BDE, description: '旅級戰術無人機情監偵與目標獲得', sort_order: 14, authorized: 76, current: 71, alive: 71, eq: [0, 0, 0, 0, 0, 0, 14, 13, 24, 22] },
 
-    // 聯兵一營
-    { id: DEMO_UNIT_IDS.CAB1, code: 'CAB1', name: '聯兵一營', level: 'battalion', parent_id: DEMO_UNIT_IDS.BDE, description: '合成機動打擊一營（營部參謀組）', sort_order: 20, authorized: 26, current: 24, alive: 24, eq: [0, 0, 2, 2, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB1_SPT, code: 'CAB1-SPT', name: '支援連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '營級補給、衛勤與保修支援', sort_order: 21, authorized: 100, current: 91, alive: 89, minor: 2, eq: [0, 0, 2, 2, 0, 0, 22, 20] },
-    { id: DEMO_UNIT_IDS.CAB1_WPNS, code: 'CAB1-WPNS', name: '火力連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '營級情監偵與火力支援（連部）', sort_order: 22, authorized: 18, current: 17, alive: 17, eq: [0, 0, 0, 0, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB1_RECON, code: 'CAB1-RECON', name: '監偵組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB1_WPNS, description: '地面偵察與戰場監視', sort_order: 23, authorized: 24, current: 22, alive: 21, minor: 1, eq: [0, 0, 0, 0, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB1_UAV, code: 'CAB1-UAV', name: 'UAV組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB1_WPNS, description: '近程旋翼／定翼無人機偵照', sort_order: 24, authorized: 18, current: 17, alive: 17, eq: [0, 0, 0, 0, 0, 0, 3, 3] },
-    { id: DEMO_UNIT_IDS.CAB1_SNP, code: 'CAB1-SNP', name: '狙擊組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB1_WPNS, description: '精準射擊與高價值目標觀測', sort_order: 25, authorized: 16, current: 15, alive: 15, eq: [0, 0, 0, 0, 0, 0, 2, 2] },
-    { id: DEMO_UNIT_IDS.CAB1_MTR, code: 'CAB1-MTR', name: '迫砲排', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB1_WPNS, description: '120公厘迫砲火力壓制', sort_order: 26, authorized: 36, current: 33, alive: 32, minor: 1, eq: [0, 0, 6, 5, 6, 6, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB1_TK1, code: 'CAB1-TK1', name: '戰車一連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '主力戰車裝甲突擊單位', sort_order: 27, authorized: 70, current: 63, alive: 61, minor: 2, eq: [14, 12, 2, 2, 0, 0, 8, 7] },
-    { id: DEMO_UNIT_IDS.CAB1_TK2, code: 'CAB1-TK2', name: '戰車二連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '主力戰車裝甲突擊單位', sort_order: 28, authorized: 70, current: 64, alive: 63, minor: 1, eq: [14, 13, 2, 2, 0, 0, 8, 8] },
-    { id: DEMO_UNIT_IDS.CAB1_MECH, code: 'CAB1-MECH', name: '機步連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '裝甲步兵機動協同作戰單位', sort_order: 29, authorized: 134, current: 121, alive: 117, minor: 3, severe: 1, eq: [0, 0, 14, 12, 0, 0, 10, 9] },
+    // 聯兵一營（營部26、支援連100、火力連部18、監偵組24、UAV組18、狙擊組16、迫砲排36、戰車連70、機步連134）
+    { id: DEMO_UNIT_IDS.CAB1, code: 'CAB1', name: '聯兵一營', level: 'battalion', parent_id: DEMO_UNIT_IDS.BDE, description: '合成機動打擊一營（營部參謀組）', sort_order: 20, authorized: 26, current: 24, alive: 24, eq: [0, 0, 2, 2, 0, 0, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB1_SPT, code: 'CAB1-SPT', name: '支援連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '營級補給、衛勤與保修支援', sort_order: 21, authorized: 100, current: 91, alive: 89, minor: 2, eq: [0, 0, 2, 2, 0, 0, 22, 20, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB1_WPNS, code: 'CAB1-WPNS', name: '火力連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '營級情監偵與火力支援（連部）', sort_order: 22, authorized: 18, current: 17, alive: 17, eq: [0, 0, 0, 0, 0, 0, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB1_RECON, code: 'CAB1-RECON', name: '監偵組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB1_WPNS, description: '地面偵察與戰場監視', sort_order: 23, authorized: 24, current: 22, alive: 21, minor: 1, eq: [0, 0, 0, 0, 0, 0, 4, 4, 4, 4] },
+    { id: DEMO_UNIT_IDS.CAB1_UAV, code: 'CAB1-UAV', name: 'UAV組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB1_WPNS, description: '近程旋翼／定翼無人機偵照', sort_order: 24, authorized: 18, current: 17, alive: 17, eq: [0, 0, 0, 0, 0, 0, 3, 3, 8, 8] },
+    { id: DEMO_UNIT_IDS.CAB1_SNP, code: 'CAB1-SNP', name: '狙擊組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB1_WPNS, description: '精準射擊與高價值目標觀測', sort_order: 25, authorized: 16, current: 15, alive: 14, missing: 1, eq: [0, 0, 0, 0, 0, 0, 2, 2, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB1_MTR, code: 'CAB1-MTR', name: '迫砲排', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB1_WPNS, description: '120公厘迫砲火力壓制', sort_order: 26, authorized: 36, current: 33, alive: 32, minor: 1, eq: [0, 0, 6, 5, 6, 6, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB1_TK1, code: 'CAB1-TK1', name: '戰車一連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '主力戰車裝甲突擊單位', sort_order: 27, authorized: 70, current: 63, alive: 60, minor: 1, severe: 1, deceased: 1, eq: [14, 12, 2, 2, 0, 0, 8, 7, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB1_TK2, code: 'CAB1-TK2', name: '戰車二連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '主力戰車裝甲突擊單位', sort_order: 28, authorized: 70, current: 65, alive: 64, minor: 1, eq: [14, 13, 2, 2, 0, 0, 8, 8, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB1_MECH, code: 'CAB1-MECH', name: '機步連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB1, description: '裝甲步兵機動協同作戰單位', sort_order: 29, authorized: 134, current: 121, alive: 117, minor: 3, severe: 1, eq: [0, 0, 14, 12, 0, 0, 10, 9, 0, 0] },
 
-    // 聯兵二營
-    { id: DEMO_UNIT_IDS.CAB2, code: 'CAB2', name: '聯兵二營', level: 'battalion', parent_id: DEMO_UNIT_IDS.BDE, description: '合成機動打擊二營（營部參謀組）', sort_order: 40, authorized: 26, current: 25, alive: 25, eq: [0, 0, 2, 2, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB2_SPT, code: 'CAB2-SPT', name: '支援連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '營級補給、衛勤與保修支援', sort_order: 41, authorized: 102, current: 93, alive: 92, minor: 1, eq: [0, 0, 2, 2, 0, 0, 22, 21] },
-    { id: DEMO_UNIT_IDS.CAB2_WPNS, code: 'CAB2-WPNS', name: '火力連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '營級情監偵與火力支援（連部）', sort_order: 42, authorized: 18, current: 17, alive: 17, eq: [0, 0, 0, 0, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB2_RECON, code: 'CAB2-RECON', name: '監偵組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB2_WPNS, description: '地面偵察與戰場監視', sort_order: 43, authorized: 24, current: 22, alive: 22, eq: [0, 0, 0, 0, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB2_UAV, code: 'CAB2-UAV', name: 'UAV組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB2_WPNS, description: '近程旋翼／定翼無人機偵照', sort_order: 44, authorized: 18, current: 16, alive: 16, eq: [0, 0, 0, 0, 0, 0, 3, 3] },
-    { id: DEMO_UNIT_IDS.CAB2_SNP, code: 'CAB2-SNP', name: '狙擊組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB2_WPNS, description: '精準射擊與高價值目標觀測', sort_order: 45, authorized: 16, current: 15, alive: 15, eq: [0, 0, 0, 0, 0, 0, 2, 2] },
-    { id: DEMO_UNIT_IDS.CAB2_MTR, code: 'CAB2-MTR', name: '迫砲排', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB2_WPNS, description: '120公厘迫砲火力壓制', sort_order: 46, authorized: 36, current: 34, alive: 34, eq: [0, 0, 6, 6, 6, 5, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB2_TK1, code: 'CAB2-TK1', name: '戰車一連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '主力戰車裝甲突擊單位', sort_order: 47, authorized: 70, current: 65, alive: 64, minor: 1, eq: [14, 13, 2, 2, 0, 0, 8, 8] },
-    { id: DEMO_UNIT_IDS.CAB2_TK2, code: 'CAB2-TK2', name: '戰車二連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '主力戰車裝甲突擊單位', sort_order: 48, authorized: 70, current: 62, alive: 60, minor: 2, eq: [14, 11, 2, 2, 0, 0, 8, 7] },
-    { id: DEMO_UNIT_IDS.CAB2_MECH, code: 'CAB2-MECH', name: '機步連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '裝甲步兵機動協同作戰單位', sort_order: 49, authorized: 136, current: 124, alive: 121, minor: 3, eq: [0, 0, 14, 13, 0, 0, 10, 9] },
+    // 聯兵二營（與一營編制完全相同，現員略有差異）
+    { id: DEMO_UNIT_IDS.CAB2, code: 'CAB2', name: '聯兵二營', level: 'battalion', parent_id: DEMO_UNIT_IDS.BDE, description: '合成機動打擊二營（營部參謀組）', sort_order: 40, authorized: 26, current: 25, alive: 25, eq: [0, 0, 2, 2, 0, 0, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB2_SPT, code: 'CAB2-SPT', name: '支援連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '營級補給、衛勤與保修支援', sort_order: 41, authorized: 100, current: 94, alive: 93, minor: 1, eq: [0, 0, 2, 2, 0, 0, 22, 21, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB2_WPNS, code: 'CAB2-WPNS', name: '火力連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '營級情監偵與火力支援（連部）', sort_order: 42, authorized: 18, current: 16, alive: 16, eq: [0, 0, 0, 0, 0, 0, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB2_RECON, code: 'CAB2-RECON', name: '監偵組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB2_WPNS, description: '地面偵察與戰場監視', sort_order: 43, authorized: 24, current: 21, alive: 21, eq: [0, 0, 0, 0, 0, 0, 4, 4, 4, 4] },
+    { id: DEMO_UNIT_IDS.CAB2_UAV, code: 'CAB2-UAV', name: 'UAV組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB2_WPNS, description: '近程旋翼／定翼無人機偵照', sort_order: 44, authorized: 18, current: 15, alive: 15, eq: [0, 0, 0, 0, 0, 0, 3, 3, 8, 7] },
+    { id: DEMO_UNIT_IDS.CAB2_SNP, code: 'CAB2-SNP', name: '狙擊組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB2_WPNS, description: '精準射擊與高價值目標觀測', sort_order: 45, authorized: 16, current: 14, alive: 14, eq: [0, 0, 0, 0, 0, 0, 2, 2, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB2_MTR, code: 'CAB2-MTR', name: '迫砲排', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB2_WPNS, description: '120公厘迫砲火力壓制', sort_order: 46, authorized: 36, current: 34, alive: 34, eq: [0, 0, 6, 6, 6, 5, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB2_TK1, code: 'CAB2-TK1', name: '戰車一連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '主力戰車裝甲突擊單位', sort_order: 47, authorized: 70, current: 66, alive: 65, minor: 1, eq: [14, 13, 2, 2, 0, 0, 8, 8, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB2_TK2, code: 'CAB2-TK2', name: '戰車二連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '主力戰車裝甲突擊單位', sort_order: 48, authorized: 70, current: 61, alive: 59, minor: 2, eq: [14, 11, 2, 2, 0, 0, 8, 7, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB2_MECH, code: 'CAB2-MECH', name: '機步連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB2, description: '裝甲步兵機動協同作戰單位', sort_order: 49, authorized: 134, current: 125, alive: 122, minor: 3, eq: [0, 0, 14, 13, 0, 0, 10, 9, 0, 0] },
 
-    // 聯兵三營
-    { id: DEMO_UNIT_IDS.CAB3, code: 'CAB3', name: '聯兵三營', level: 'battalion', parent_id: DEMO_UNIT_IDS.BDE, description: '合成機動打擊三營（營部參謀組）', sort_order: 60, authorized: 26, current: 24, alive: 24, eq: [0, 0, 2, 2, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB3_SPT, code: 'CAB3-SPT', name: '支援連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '營級補給、衛勤與保修支援', sort_order: 61, authorized: 100, current: 90, alive: 88, minor: 2, eq: [0, 0, 2, 2, 0, 0, 22, 19] },
-    { id: DEMO_UNIT_IDS.CAB3_WPNS, code: 'CAB3-WPNS', name: '火力連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '營級情監偵與火力支援（連部）', sort_order: 62, authorized: 18, current: 16, alive: 16, eq: [0, 0, 0, 0, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB3_RECON, code: 'CAB3-RECON', name: '監偵組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB3_WPNS, description: '地面偵察與戰場監視', sort_order: 63, authorized: 24, current: 23, alive: 23, eq: [0, 0, 0, 0, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB3_UAV, code: 'CAB3-UAV', name: 'UAV組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB3_WPNS, description: '近程旋翼／定翼無人機偵照', sort_order: 64, authorized: 18, current: 17, alive: 17, eq: [0, 0, 0, 0, 0, 0, 3, 3] },
-    { id: DEMO_UNIT_IDS.CAB3_SNP, code: 'CAB3-SNP', name: '狙擊組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB3_WPNS, description: '精準射擊與高價值目標觀測', sort_order: 65, authorized: 16, current: 14, alive: 14, eq: [0, 0, 0, 0, 0, 0, 2, 2] },
-    { id: DEMO_UNIT_IDS.CAB3_MTR, code: 'CAB3-MTR', name: '迫砲排', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB3_WPNS, description: '120公厘迫砲火力壓制', sort_order: 66, authorized: 36, current: 32, alive: 31, minor: 1, eq: [0, 0, 6, 5, 6, 6, 4, 4] },
-    { id: DEMO_UNIT_IDS.CAB3_TK1, code: 'CAB3-TK1', name: '戰車一連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '主力戰車裝甲突擊單位', sort_order: 67, authorized: 70, current: 64, alive: 63, minor: 1, eq: [14, 12, 2, 2, 0, 0, 8, 8] },
-    { id: DEMO_UNIT_IDS.CAB3_TK2, code: 'CAB3-TK2', name: '戰車二連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '主力戰車裝甲突擊單位', sort_order: 68, authorized: 70, current: 65, alive: 65, eq: [14, 13, 2, 2, 0, 0, 8, 7] },
-    { id: DEMO_UNIT_IDS.CAB3_MECH, code: 'CAB3-MECH', name: '機步連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '裝甲步兵機動協同作戰單位', sort_order: 69, authorized: 134, current: 120, alive: 118, minor: 2, eq: [0, 0, 14, 12, 0, 0, 10, 9] },
+    // 聯兵三營（與一、二營編制完全相同，現員略有差異）
+    { id: DEMO_UNIT_IDS.CAB3, code: 'CAB3', name: '聯兵三營', level: 'battalion', parent_id: DEMO_UNIT_IDS.BDE, description: '合成機動打擊三營（營部參謀組）', sort_order: 60, authorized: 26, current: 23, alive: 23, eq: [0, 0, 2, 2, 0, 0, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB3_SPT, code: 'CAB3-SPT', name: '支援連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '營級補給、衛勤與保修支援', sort_order: 61, authorized: 100, current: 88, alive: 86, minor: 2, eq: [0, 0, 2, 2, 0, 0, 22, 19, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB3_WPNS, code: 'CAB3-WPNS', name: '火力連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '營級情監偵與火力支援（連部）', sort_order: 62, authorized: 18, current: 18, alive: 18, eq: [0, 0, 0, 0, 0, 0, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB3_RECON, code: 'CAB3-RECON', name: '監偵組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB3_WPNS, description: '地面偵察與戰場監視', sort_order: 63, authorized: 24, current: 23, alive: 23, eq: [0, 0, 0, 0, 0, 0, 4, 4, 4, 3] },
+    { id: DEMO_UNIT_IDS.CAB3_UAV, code: 'CAB3-UAV', name: 'UAV組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB3_WPNS, description: '近程旋翼／定翼無人機偵照', sort_order: 64, authorized: 18, current: 16, alive: 16, eq: [0, 0, 0, 0, 0, 0, 3, 3, 8, 8] },
+    { id: DEMO_UNIT_IDS.CAB3_SNP, code: 'CAB3-SNP', name: '狙擊組', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB3_WPNS, description: '精準射擊與高價值目標觀測', sort_order: 65, authorized: 16, current: 13, alive: 13, eq: [0, 0, 0, 0, 0, 0, 2, 2, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB3_MTR, code: 'CAB3-MTR', name: '迫砲排', level: 'platoon', parent_id: DEMO_UNIT_IDS.CAB3_WPNS, description: '120公厘迫砲火力壓制', sort_order: 66, authorized: 36, current: 31, alive: 30, minor: 1, eq: [0, 0, 6, 5, 6, 6, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB3_TK1, code: 'CAB3-TK1', name: '戰車一連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '主力戰車裝甲突擊單位', sort_order: 67, authorized: 70, current: 64, alive: 63, minor: 1, eq: [14, 12, 2, 2, 0, 0, 8, 8, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB3_TK2, code: 'CAB3-TK2', name: '戰車二連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '主力戰車裝甲突擊單位', sort_order: 68, authorized: 70, current: 62, alive: 62, eq: [14, 13, 2, 2, 0, 0, 8, 7, 0, 0] },
+    { id: DEMO_UNIT_IDS.CAB3_MECH, code: 'CAB3-MECH', name: '機步連', level: 'company', parent_id: DEMO_UNIT_IDS.CAB3, description: '裝甲步兵機動協同作戰單位', sort_order: 69, authorized: 134, current: 118, alive: 116, minor: 2, eq: [0, 0, 14, 12, 0, 0, 10, 9, 0, 0] },
 
-    // 砲兵營
-    { id: DEMO_UNIT_IDS.ARTB, code: 'ARTB', name: '砲兵營', level: 'battalion', parent_id: DEMO_UNIT_IDS.BDE, description: '旅級遠程火力支援營（營部射指組）', sort_order: 80, authorized: 24, current: 22, alive: 22, eq: [0, 0, 0, 0, 0, 0, 4, 4] },
-    { id: DEMO_UNIT_IDS.ARTB_HQ, code: 'ARTB-HQ', name: '營部連', level: 'company', parent_id: DEMO_UNIT_IDS.ARTB, description: '測量、射指與通資支援', sort_order: 81, authorized: 94, current: 86, alive: 85, minor: 1, eq: [0, 0, 4, 4, 0, 0, 16, 15] },
-    { id: DEMO_UNIT_IDS.ARTB_B1, code: 'ARTB-B1', name: '砲兵一連', level: 'company', parent_id: DEMO_UNIT_IDS.ARTB, description: '155公厘自走砲火力連', sort_order: 82, authorized: 86, current: 79, alive: 78, minor: 1, eq: [0, 0, 2, 2, 6, 6, 12, 11] },
-    { id: DEMO_UNIT_IDS.ARTB_B2, code: 'ARTB-B2', name: '砲兵二連', level: 'company', parent_id: DEMO_UNIT_IDS.ARTB, description: '155公厘自走砲火力連', sort_order: 83, authorized: 86, current: 80, alive: 79, minor: 1, eq: [0, 0, 2, 2, 6, 5, 12, 11] },
-    { id: DEMO_UNIT_IDS.ARTB_B3, code: 'ARTB-B3', name: '砲兵三連', level: 'company', parent_id: DEMO_UNIT_IDS.ARTB, description: '155公厘自走砲火力連', sort_order: 84, authorized: 86, current: 78, alive: 77, minor: 1, eq: [0, 0, 2, 2, 6, 6, 12, 11] },
+    // 砲兵營（砲兵一、二、三連編制皆86，現員各有差異）
+    { id: DEMO_UNIT_IDS.ARTB, code: 'ARTB', name: '砲兵營', level: 'battalion', parent_id: DEMO_UNIT_IDS.BDE, description: '旅級遠程火力支援營（營部射指組）', sort_order: 80, authorized: 24, current: 22, alive: 22, eq: [0, 0, 0, 0, 0, 0, 4, 4, 0, 0] },
+    { id: DEMO_UNIT_IDS.ARTB_HQ, code: 'ARTB-HQ', name: '營部連', level: 'company', parent_id: DEMO_UNIT_IDS.ARTB, description: '測量、射指與通資支援', sort_order: 81, authorized: 94, current: 86, alive: 85, minor: 1, eq: [0, 0, 4, 4, 0, 0, 16, 15, 4, 4] },
+    { id: DEMO_UNIT_IDS.ARTB_B1, code: 'ARTB-B1', name: '砲兵一連', level: 'company', parent_id: DEMO_UNIT_IDS.ARTB, description: '155公厘自走砲火力連', sort_order: 82, authorized: 86, current: 79, alive: 78, minor: 1, eq: [0, 0, 2, 2, 6, 6, 12, 11, 0, 0] },
+    { id: DEMO_UNIT_IDS.ARTB_B2, code: 'ARTB-B2', name: '砲兵二連', level: 'company', parent_id: DEMO_UNIT_IDS.ARTB, description: '155公厘自走砲火力連', sort_order: 83, authorized: 86, current: 81, alive: 80, minor: 1, eq: [0, 0, 2, 2, 6, 5, 12, 11, 0, 0] },
+    { id: DEMO_UNIT_IDS.ARTB_B3, code: 'ARTB-B3', name: '砲兵三連', level: 'company', parent_id: DEMO_UNIT_IDS.ARTB, description: '155公厘自走砲火力連', sort_order: 84, authorized: 86, current: 77, alive: 76, minor: 1, eq: [0, 0, 2, 2, 6, 6, 12, 11, 0, 0] },
   ];
 
   const units: Unit[] = [];
@@ -303,15 +451,22 @@ export function createInitialDemoStore(): DemoStore {
       [d.eq[2], d.eq[3]],
       [d.eq[4], d.eq[5]],
       [d.eq[6], d.eq[7]],
+      [d.eq[8], d.eq[9]],
     ];
     EQUIPMENT_CATEGORIES.forEach((cat, idx) => {
+      const unitWord = cat.key === 'uav' ? '架' : cat.key === 'artillery' ? '門' : '輛';
       equipment.push({
         id: `eq-${d.code}-${cat.key}`,
         unit_id: d.id,
         category: cat.key,
         total_count: eqPairs[idx][0],
         operational_count: eqPairs[idx][1],
-        notes: eqPairs[idx][0] === 0 ? '無編配' : eqPairs[idx][0] === eqPairs[idx][1] ? '全數妥善' : `${eqPairs[idx][0] - eqPairs[idx][1]}輛檢修保養中`,
+        notes:
+          eqPairs[idx][0] === 0
+            ? '無編配'
+            : eqPairs[idx][0] === eqPairs[idx][1]
+              ? '全數妥善'
+              : `${eqPairs[idx][0] - eqPairs[idx][1]}${unitWord}檢修保養中`,
         updated_by: DEMO_ACCOUNT_PRESETS[0].profile.id,
         updated_at: ts,
       });
@@ -588,7 +743,88 @@ export function createInitialDemoStore(): DemoStore {
     },
   ];
 
-  // 將已建立名冊的單位之「現員狀態」與「現員數」即時與名冊同步，確保初始數據完全一致
+  // 依各單位現員人數補齊完整名冊，確保全旅 41 個單位之名冊人數與現員數／五項狀態 100% 一致
+  let seq = 100;
+  for (let uIdx = 0; uIdx < defs.length; uIdx++) {
+    const d = defs[uIdx];
+    const existing = roster.filter((r) => r.unit_id === d.id);
+    const needAlive = Math.max(0, d.alive - existing.filter((r) => r.status === 'alive').length);
+    const needMinor = Math.max(
+      0,
+      (d.minor ?? 0) - existing.filter((r) => r.status === 'minor_injury').length
+    );
+    const needSevere = Math.max(
+      0,
+      (d.severe ?? 0) - existing.filter((r) => r.status === 'severe_injury').length
+    );
+    const needDeceased = Math.max(
+      0,
+      (d.deceased ?? 0) - existing.filter((r) => r.status === 'deceased').length
+    );
+    const needMissing = Math.max(
+      0,
+      (d.missing ?? 0) - existing.filter((r) => r.status === 'missing').length
+    );
+
+    const statusQueue: RosterMember['status'][] = [
+      ...Array<RosterMember['status']>(needMinor).fill('minor_injury'),
+      ...Array<RosterMember['status']>(needSevere).fill('severe_injury'),
+      ...Array<RosterMember['status']>(needDeceased).fill('deceased'),
+      ...Array<RosterMember['status']>(needMissing).fill('missing'),
+      ...Array<RosterMember['status']>(needAlive).fill('alive'),
+    ];
+
+    const roles = ROLE_TEMPLATES[getRoleTemplateKey(d.code)] ?? ROLE_TEMPLATES.HQ;
+    const baseLat = 24.875 + ((uIdx * 7) % 30) * 0.0012;
+    const baseLng = 121.022 + ((uIdx * 11) % 35) * 0.0014;
+
+    for (let k = 0; k < statusQueue.length; k++) {
+      seq += 1;
+      const st = statusQueue[k];
+      const role = roles[k % roles.length];
+      const surname = SURNAMES[(seq * 7 + uIdx * 3) % SURNAMES.length];
+      const g1 = GIVEN_1[(seq * 5 + k * 2) % GIVEN_1.length];
+      const g2 = GIVEN_2[(seq * 11 + uIdx + k) % GIVEN_2.length];
+      const birthYear = 1990 + (seq % 15);
+      const birthMonth = String(1 + (seq % 12)).padStart(2, '0');
+      const birthDay = String(1 + ((seq * 3) % 28)).padStart(2, '0');
+      const blood = DEMO_BLOODS[seq % DEMO_BLOODS.length];
+
+      roster.push({
+        id: `rst-auto-${d.code}-${k + 1}`,
+        unit_id: d.id,
+        rank: role.rank,
+        duty_title: role.duty,
+        full_name: `${surname}${g1}${g2}`,
+        mos_specialty: role.mos,
+        blood_type: blood,
+        birth_date: `${birthYear}-${birthMonth}-${birthDay}`,
+        service_no: `${d.code}-${String(existing.length + k + 1).padStart(3, '0')}`,
+        emergency_contact: `${surname}家屬 09${String(10 + (seq % 89))}-${String(100 + (seq % 899))}-${String(100 + ((seq * 7) % 899))}`,
+        status: st,
+        status_changed_at: hoursAgo(2 + (seq % 10)),
+        location_name: `${d.name}駐地／演訓陣地`,
+        latitude: Number((baseLat + ((k % 5) - 2) * 0.00018).toFixed(6)),
+        longitude: Number((baseLng + ((k % 7) - 3) * 0.00018).toFixed(6)),
+        mgrs: '',
+        status_notes:
+          st === 'minor_injury'
+            ? '演訓輕微擦挫傷，已完成包紮持續觀察'
+            : st === 'severe_injury'
+              ? '模擬演訓重傷，已請求醫療後送'
+              : st === 'deceased'
+                ? '模擬演訓判定陣亡'
+                : st === 'missing'
+                  ? '模擬演訓失聯協尋中'
+                  : '在營正常執勤',
+        updated_by: DEMO_ACCOUNT_PRESETS[0].profile.id,
+        updated_at: hoursAgo(2 + (seq % 10)),
+        created_at: hoursAgo(48),
+      });
+    }
+  }
+
+  // 將所有單位之「現員狀態」與「現員數」即時與名冊同步，確保初始數據 100% 一致
   const rosterUnitIds = new Set(roster.map((r) => r.unit_id));
   for (const uid of rosterUnitIds) {
     const members = roster.filter((r) => r.unit_id === uid);
@@ -609,7 +845,7 @@ export function createInitialDemoStore(): DemoStore {
       manning[mIdx] = {
         ...manning[mIdx],
         current_count: members.length,
-        notes: `已啟用名冊同步（實到 ${members.length} 員）`,
+        notes: `名冊同步（實有 ${members.length} 員）`,
       };
     }
   }

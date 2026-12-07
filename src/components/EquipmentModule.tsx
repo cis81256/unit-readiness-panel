@@ -146,7 +146,7 @@ export function EquipmentModule({
             主戰裝備現況管理
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            依「戰車、甲車、砲車、輪車」四大類別分別管理現有數、妥善數與妥善率（妥善數 ÷ 現有數）
+            依「戰車、甲車、砲車、輪車、無人機」五大類別分別管理現有數、妥善數與妥善率（妥善數 ÷ 現有數）
           </p>
         </div>
 
@@ -179,8 +179,8 @@ export function EquipmentModule({
         </div>
       )}
 
-      {/* 四大類別彙總卡片 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* 五大類別彙總卡片 */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {categorySummary.map((cat) => {
           const tone = getRateTone(cat.pct);
           return (

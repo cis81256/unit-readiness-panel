@@ -140,7 +140,7 @@ export function OverviewDashboard({
           <StatCard
             title="主戰裝備總妥善率（妥善／現有）"
             value={formatPercent(totalEqOperational, totalEqCount)}
-            subtitle={`妥善 ${totalEqOperational.toLocaleString()} 輛（門）／ 現有 ${totalEqCount.toLocaleString()} 輛（門）`}
+            subtitle={`妥善 ${totalEqOperational.toLocaleString()} 輛（門／架）／ 現有 ${totalEqCount.toLocaleString()} 輛（門／架）`}
             icon={<Shield className="w-5 h-5" />}
             accent={totalEqPct === null ? 'slate' : totalEqPct >= 85 ? 'sky' : totalEqPct >= 70 ? 'amber' : 'rose'}
             progressPct={totalEqPct}

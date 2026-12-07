@@ -3,10 +3,21 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    color-scheme: dark;
+  }
+
   body {
     font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
     background-color: #020617;
     color: #f1f5f9;
+  }
+
+  select,
+  option,
+  optgroup {
+    background-color: #0f172a;
+    color: #f8fafc;
   }
 
   /* 數字等寬對齊 */

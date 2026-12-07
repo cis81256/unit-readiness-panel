@@ -115,7 +115,7 @@ export function AdminUnitsPanel({
           單位架構管理
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          維護多單位清單與隸屬關係；新建單位時系統會自動建立編現、現員狀態與四類裝備初始紀錄
+          維護多單位清單與隸屬關係；新建單位時系統會自動建立編現、現員狀態與五類裝備初始紀錄
         </p>
       </div>
 

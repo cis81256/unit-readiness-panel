@@ -288,11 +288,20 @@ export function Layout({
                     id="unit-filter"
                     value={selectedUnitId}
                     onChange={(e) => onSelectUnitId(e.target.value)}
-                    className="bg-transparent text-sm font-medium text-white focus:outline-none pr-1"
+                    style={{ colorScheme: 'dark' }}
+                    className="bg-slate-900 text-sm font-medium text-white focus:outline-none pr-1 cursor-pointer"
                   >
-                    {units.length > 1 && <option value="ALL" className="bg-slate-900">全部授權單位（階層總覽）</option>}
+                    {units.length > 1 && (
+                      <option value="ALL" className="bg-slate-900 text-white">
+                        全部授權單位（階層總覽）
+                      </option>
+                    )}
                     {unitTree.map((item) => (
-                      <option key={item.unit.id} value={item.unit.id} className="bg-slate-900">
+                      <option
+                        key={item.unit.id}
+                        value={item.unit.id}
+                        className="bg-slate-900 text-white"
+                      >
                         {'　'.repeat(item.depth)}
                         {item.depth > 0 ? '└ ' : ''}[{item.unit.code}] {item.unit.name}
                       </option>

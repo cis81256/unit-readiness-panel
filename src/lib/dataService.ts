@@ -25,7 +25,7 @@ import {
   type UserProfile,
 } from '../types';
 
-const DEMO_STORE_KEY = 'unit_readiness_demo_store_v2';
+const DEMO_STORE_KEY = 'unit_readiness_demo_store_v3';
 
 export function loadDemoStore(): DemoStore {
   try {
@@ -127,6 +127,34 @@ async function appendAuditLog(entry: Omit<AuditLog, 'id' | 'created_at'>): Promi
 // 讀取儀表板主資料（含多層級單位與人員名冊）
 // ============================================================================
 
+/** 分頁讀取全量名冊，避免 Supabase PostgREST 單次預設 1,000 筆上限截斷 */
+async function fetchAllRosterRows(): Promise<{ data: RosterMember[]; error: string | null }> {
+  if (!supabase) return { data: [], error: null };
+  const pageSize = 1000;
+  const allRows: RosterMember[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('personnel_roster')
+      .select('*')
+      .order('unit_id', { ascending: true })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) {
+      return { data: allRows, error: error.message };
+    }
+    const batch = (data ?? []) as RosterMember[];
+    allRows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return { data: allRows, error: null };
+}
+
 export async function fetchDashboardBundle(profile: UserProfile): Promise<DashboardBundle> {
   if (isSupabaseConfigured && supabase) {
     const canRoster = canViewModule(profile, 'roster');
@@ -147,11 +175,7 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
           ? supabase.from('equipment_status').select('*')
           : Promise.resolve({ data: [] as EquipmentStatus[], error: null }),
         canRoster
-          ? supabase
-              .from('personnel_roster')
-              .select('*')
-              .order('unit_id', { ascending: true })
-              .order('created_at', { ascending: true })
+          ? fetchAllRosterRows()
           : Promise.resolve({ data: [] as RosterMember[], error: null }),
         canRoster
           ? supabase
@@ -167,7 +191,7 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
     if (personnelRes.error) throw new Error(`讀取現員狀態失敗：${personnelRes.error.message}`);
     if (equipmentRes.error) throw new Error(`讀取裝備現況失敗：${equipmentRes.error.message}`);
     // 兼容尚未執行 v2 migration 的既有資料庫：若名冊表尚未建立則先降級回傳空陣列
-    const rosterData = rosterRes.error ? [] : ((rosterRes.data ?? []) as RosterMember[]);
+    const rosterData = rosterRes.error ? [] : rosterRes.data;
     const eventsData = eventsRes.error ? [] : ((eventsRes.data ?? []) as PersonnelStatusEvent[]);
 
     return {

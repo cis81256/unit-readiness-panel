@@ -99,6 +99,8 @@ export function getEquipmentLabel(category: EquipmentCategory): string {
       return '砲車';
     case 'wheeled_vehicle':
       return '輪車';
+    case 'uav':
+      return '無人機';
   }
 }
 
