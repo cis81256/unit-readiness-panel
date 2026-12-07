@@ -170,15 +170,15 @@ export function OverviewDashboard({
 
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                 {[
-                  { label: '存活', val: personnelTotals.alive, tone: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25' },
-                  { label: '輕傷', val: personnelTotals.minor, tone: 'text-amber-300 bg-amber-500/10 border-amber-500/25' },
-                  { label: '重傷', val: personnelTotals.severe, tone: 'text-orange-400 bg-orange-500/10 border-orange-500/25' },
-                  { label: '死亡', val: personnelTotals.deceased, tone: 'text-rose-400 bg-rose-500/10 border-rose-500/25' },
-                  { label: '失蹤', val: personnelTotals.missing, tone: 'text-purple-300 bg-purple-500/10 border-purple-500/25' },
+                  { label: '存活', val: personnelTotals.alive, tone: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25', span: 'col-span-2 sm:col-span-1' },
+                  { label: '輕傷', val: personnelTotals.minor, tone: 'text-amber-300 bg-amber-500/10 border-amber-500/25', span: '' },
+                  { label: '重傷', val: personnelTotals.severe, tone: 'text-orange-400 bg-orange-500/10 border-orange-500/25', span: '' },
+                  { label: '死亡', val: personnelTotals.deceased, tone: 'text-rose-400 bg-rose-500/10 border-rose-500/25', span: '' },
+                  { label: '失蹤', val: personnelTotals.missing, tone: 'text-purple-300 bg-purple-500/10 border-purple-500/25', span: '' },
                 ].map((item) => (
-                  <div key={item.label} className={`rounded-xl border p-3 ${item.tone}`}>
+                  <div key={item.label} className={`rounded-xl border p-3 ${item.tone} ${item.span}`}>
                     <div className="text-xs opacity-90">{item.label}</div>
-                    <div className="mt-1.5 text-xl font-bold tabular-nums">{item.val}</div>
+                    <div className="mt-1.5 text-xl font-bold tabular-nums">{item.val.toLocaleString()}</div>
                     <div className="text-[11px] opacity-75 mt-0.5 tabular-nums">
                       {formatPercent(item.val, personnelTrackedTotal)}
                     </div>
@@ -258,9 +258,120 @@ export function OverviewDashboard({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800">
+        {/* 手機版卡片清單（避免窄螢幕擠壓造成中文直排斷字） */}
+        <div className="md:hidden divide-y divide-slate-800/80">
+          {scopedTree.length === 0 ? (
+            <div className="px-5 py-10 text-center text-sm text-slate-500">
+              目前沒有可檢視的單位資料
+            </div>
+          ) : (
+            scopedTree.map(({ unit, depth }) => {
+              const m = bundle.manning.find((x) => x.unit_id === unit.id);
+              const p = bundle.personnel.find((x) => x.unit_id === unit.id);
+              const eqs = bundle.equipment.filter((x) => x.unit_id === unit.id);
+              const eqTotal = eqs.reduce((s, r) => s + r.total_count, 0);
+              const eqOp = eqs.reduce((s, r) => s + r.operational_count, 0);
+              const rosterCnt = bundle.roster.filter((r) => r.unit_id === unit.id).length;
+              const mTone = getRateTone(calcPercent(m?.current_count ?? 0, m?.authorized_count ?? 0));
+              const eTone = getRateTone(calcPercent(eqOp, eqTotal));
+
+              return (
+                <div
+                  key={unit.id}
+                  className="p-4 space-y-3"
+                  style={{ paddingLeft: `${16 + Math.min(depth, 3) * 12}px` }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        {depth > 0 && <span className="text-slate-600 text-xs">└</span>}
+                        <span className="font-semibold text-white text-sm whitespace-nowrap">
+                          {unit.name}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 whitespace-nowrap shrink-0">
+                          {getUnitLevelLabel(unit.level)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 font-mono mt-0.5">{unit.code}</div>
+                    </div>
+
+                    {showRoster && rosterCnt > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('roster')}
+                        className="shrink-0 whitespace-nowrap text-[11px] px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25"
+                      >
+                        名冊 {rosterCnt} 員
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    {showManning && (
+                      <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl px-3 py-2">
+                        <div className="text-[11px] text-slate-400">現員／編制</div>
+                        <div className="mt-1 flex items-center justify-between gap-1 tabular-nums">
+                          <span className="text-white font-semibold">
+                            {m?.current_count ?? 0}
+                            <span className="text-slate-500 font-normal">
+                              /{m?.authorized_count ?? 0}
+                            </span>
+                          </span>
+                          <span
+                            className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${mTone.badge}`}
+                          >
+                            {formatPercent(m?.current_count ?? 0, m?.authorized_count ?? 0)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {showEquipment && (
+                      <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl px-3 py-2">
+                        <div className="text-[11px] text-slate-400">裝備妥善率</div>
+                        <div className="mt-1 flex items-center justify-between gap-1 tabular-nums">
+                          <span className="text-slate-200 font-medium">
+                            {eqOp}/{eqTotal}
+                          </span>
+                          <span
+                            className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${eTone.badge}`}
+                          >
+                            {formatPercent(eqOp, eqTotal)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {showPersonnel && p && (
+                      <div className="col-span-2 bg-slate-950/70 border border-slate-800/80 rounded-xl px-3 py-2 flex items-center justify-between gap-2 tabular-nums">
+                        <span className="text-[11px] text-slate-400 whitespace-nowrap">
+                          存/輕/重/亡/失
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs">
+                          <span className="text-emerald-400 font-semibold">{p.alive_count}</span>
+                          <span className="text-slate-600">/</span>
+                          <span className="text-amber-300">{p.minor_injury_count}</span>
+                          <span className="text-slate-600">/</span>
+                          <span className="text-orange-400">{p.severe_injury_count}</span>
+                          <span className="text-slate-600">/</span>
+                          <span className="text-rose-400">{p.deceased_count}</span>
+                          <span className="text-slate-600">/</span>
+                          <span className="text-purple-300">{p.missing_count}</span>
+                          <span className="text-slate-500 ml-1">({sumPersonnelStatus(p)})</span>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* 桌機／平板版表格 */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full min-w-[780px] text-sm text-left">
+            <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800 whitespace-nowrap">
               <tr>
                 <th className="px-5 py-3 font-medium">單位</th>
                 {showManning && (
@@ -298,7 +409,7 @@ export function OverviewDashboard({
 
                   return (
                     <tr key={unit.id} className="hover:bg-slate-800/40 transition">
-                      <td className="px-5 py-3.5">
+                      <td className="px-5 py-3.5 whitespace-nowrap">
                         <div
                           className="flex items-center gap-2"
                           style={{ paddingLeft: `${depth * 18}px` }}
@@ -307,14 +418,14 @@ export function OverviewDashboard({
                           <div>
                             <div className="font-medium text-white flex items-center gap-1.5">
                               <span>{unit.name}</span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 whitespace-nowrap shrink-0">
                                 {getUnitLevelLabel(unit.level)}
                               </span>
                               {showRoster && rosterCnt > 0 && (
                                 <button
                                   type="button"
                                   onClick={() => onNavigate('roster')}
-                                  className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25"
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 whitespace-nowrap shrink-0"
                                 >
                                   名冊 {rosterCnt} 員
                                 </button>
@@ -326,13 +437,13 @@ export function OverviewDashboard({
                       </td>
                       {showManning && (
                         <>
-                          <td className="px-4 py-3.5 text-right tabular-nums text-slate-300">
+                          <td className="px-4 py-3.5 text-right tabular-nums text-slate-300 whitespace-nowrap">
                             {m?.authorized_count ?? 0}
                           </td>
-                          <td className="px-4 py-3.5 text-right tabular-nums text-white font-medium">
+                          <td className="px-4 py-3.5 text-right tabular-nums text-white font-medium whitespace-nowrap">
                             {m?.current_count ?? 0}
                           </td>
-                          <td className="px-4 py-3.5 text-right tabular-nums">
+                          <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
                             <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-md border ${mTone.badge}`}>
                               {formatPercent(m?.current_count ?? 0, m?.authorized_count ?? 0)}
                             </span>
@@ -340,7 +451,7 @@ export function OverviewDashboard({
                         </>
                       )}
                       {showPersonnel && (
-                        <td className="px-4 py-3.5 text-right tabular-nums text-xs">
+                        <td className="px-4 py-3.5 text-right tabular-nums text-xs whitespace-nowrap">
                           {p ? (
                             <span className="inline-flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1">
                               <span className="text-emerald-400 font-semibold">{p.alive_count}</span>
@@ -360,7 +471,7 @@ export function OverviewDashboard({
                         </td>
                       )}
                       {showEquipment && (
-                        <td className="px-5 py-3.5 text-right tabular-nums">
+                        <td className="px-5 py-3.5 text-right tabular-nums whitespace-nowrap">
                           <span className="text-xs text-slate-400 mr-2">
                             {eqOp}/{eqTotal}
                           </span>

@@ -54,6 +54,20 @@ export function Layout({
 
   const unitTree = useMemo(() => buildUnitTreeList(units), [units]);
 
+  function formatUnitOptionLabel(item: { unit: Unit; depth: number }) {
+    const indent = '  '.repeat(item.depth);
+    const branch = item.depth > 0 ? '└ ' : '';
+    const code = item.unit.code.toUpperCase();
+    let suffix = '';
+    if (item.depth >= 2) {
+      if (code.startsWith('CAB1-')) suffix = '（一營）';
+      else if (code.startsWith('CAB2-')) suffix = '（二營）';
+      else if (code.startsWith('CAB3-')) suffix = '（三營）';
+      else if (code.startsWith('ARTB-')) suffix = '（砲營）';
+    }
+    return `${indent}${branch}${item.unit.name}${suffix}`;
+  }
+
   const primaryNav: { id: NavTab; label: string; icon: ReactNode; visible: boolean }[] = [
     {
       id: 'overview',
@@ -266,22 +280,22 @@ export function Layout({
       {/* 右側主內容區 */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* 頂部工具列 */}
-        <header className="sticky top-0 z-30 bg-slate-950/90 backdrop-blur border-b border-slate-800 px-4 sm:px-6 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 bg-slate-950/90 backdrop-blur border-b border-slate-800 px-3 sm:px-6 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white"
+                className="lg:hidden shrink-0 p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white"
                 aria-label="開啟選單"
               >
                 <Menu className="w-5 h-5" />
               </button>
 
               {showUnitSelector && (
-                <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5">
+                <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-2.5 sm:px-3 py-1.5 flex-1 sm:flex-initial min-w-0 sm:max-w-md">
                   <Filter className="w-4 h-4 text-sky-400 shrink-0" />
-                  <label htmlFor="unit-filter" className="text-xs text-slate-400 hidden sm:inline">
+                  <label htmlFor="unit-filter" className="text-xs text-slate-400 hidden sm:inline shrink-0">
                     檢視單位：
                   </label>
                   <select
@@ -289,11 +303,11 @@ export function Layout({
                     value={selectedUnitId}
                     onChange={(e) => onSelectUnitId(e.target.value)}
                     style={{ colorScheme: 'dark' }}
-                    className="bg-slate-900 text-sm font-medium text-white focus:outline-none pr-1 cursor-pointer"
+                    className="w-full min-w-0 truncate bg-slate-900 text-sm font-medium text-white focus:outline-none pr-1 cursor-pointer"
                   >
                     {units.length > 1 && (
                       <option value="ALL" className="bg-slate-900 text-white">
-                        全部授權單位（階層總覽）
+                        全部授權單位（總覽）
                       </option>
                     )}
                     {unitTree.map((item) => (
@@ -302,8 +316,7 @@ export function Layout({
                         value={item.unit.id}
                         className="bg-slate-900 text-white"
                       >
-                        {'　'.repeat(item.depth)}
-                        {item.depth > 0 ? '└ ' : ''}[{item.unit.code}] {item.unit.name}
+                        {formatUnitOptionLabel(item)}
                       </option>
                     ))}
                   </select>
@@ -311,15 +324,15 @@ export function Layout({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {isDemoMode && onResetDemo && (
                 <button
                   type="button"
                   onClick={onResetDemo}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-amber-300 transition"
+                  className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-amber-300 transition"
                   title="還原展示模式的預設範例資料"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   <span className="hidden sm:inline">重置範例資料</span>
                 </button>
               )}
@@ -328,10 +341,12 @@ export function Layout({
                 type="button"
                 onClick={onRefresh}
                 disabled={refreshing}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-200 transition disabled:opacity-50"
+                aria-label="重新整理"
+                title="重新整理最新資料"
+                className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-200 transition disabled:opacity-50"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>重新整理</span>
+                <RefreshCw className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">重新整理</span>
               </button>
             </div>
           </div>

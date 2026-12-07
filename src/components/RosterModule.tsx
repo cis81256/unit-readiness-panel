@@ -497,15 +497,15 @@ export function RosterModule({
               : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
           }`}
         >
-          <div className="text-xs text-slate-400">名冊實有／法定編制</div>
-          <div className="mt-1 text-xl font-bold tabular-nums">
+          <div className="text-xs text-slate-400 whitespace-nowrap">名冊實有／編制</div>
+          <div className="mt-1 text-xl font-bold tabular-nums leading-tight">
             {scopedRoster.length.toLocaleString()}
-            {scopedAuthorized > 0 && (
-              <span className="text-xs font-normal text-slate-400 ml-1">
-                / {scopedAuthorized.toLocaleString()}（{formatPercent(scopedRoster.length, scopedAuthorized)}）
-              </span>
-            )}
           </div>
+          {scopedAuthorized > 0 && (
+            <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums whitespace-nowrap">
+              編制 {scopedAuthorized.toLocaleString()}（{formatPercent(scopedRoster.length, scopedAuthorized)}）
+            </div>
+          )}
         </button>
 
         {PERSONNEL_STATES.map((st) => {
@@ -535,30 +535,31 @@ export function RosterModule({
 
       {/* 子頁籤與搜尋列 */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800 self-start">
+        <div className="flex w-full sm:w-auto sm:inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
           <button
             type="button"
             onClick={() => setSubTab('list')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
+            className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
               subTab === 'list'
                 ? 'bg-sky-600 text-white'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <UserSquare2 className="w-3.5 h-3.5" />
-            人員名冊（{filteredRoster.length}）
+            <UserSquare2 className="w-3.5 h-3.5 shrink-0" />
+            <span>人員名冊（{filteredRoster.length.toLocaleString()}）</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab('events')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
+            className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
               subTab === 'events'
                 ? 'bg-sky-600 text-white'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <History className="w-3.5 h-3.5" />
-            狀態異動與定位紀錄（{scopedEvents.length}）
+            <History className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">異動紀錄（{scopedEvents.length}）</span>
+            <span className="hidden sm:inline">狀態異動與定位紀錄（{scopedEvents.length}）</span>
           </button>
         </div>
 
@@ -618,9 +619,180 @@ export function RosterModule({
       {/* 頁籤 1：名冊總表 */}
       {subTab === 'list' ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800">
+          {/* 手機版名冊卡片（徹底消除窄螢幕中文直排與右側截斷） */}
+          <div className="md:hidden divide-y divide-slate-800/80">
+            {filteredRoster.length === 0 ? (
+              <div className="px-5 py-12 text-center text-sm text-slate-500">
+                此單位範圍目前尚未建立名冊資料（或無符合篩選條件之人員）。
+                {canEditProfiles && ' 可點上方「新增名冊人員」開始建立並自動同步現員數據。'}
+              </div>
+            ) : (
+              paginatedRoster.map((m) => {
+                const st = getPersonnelStateMeta(m.status);
+                const unitPath = getUnitFullPath(bundle.units, m.unit_id);
+                const mapsUrl = buildGoogleMapsUrl(m.latitude, m.longitude, m.location_name);
+                const hasCoords = m.latitude !== null && m.longitude !== null;
+                const rowCanMark =
+                  canEditModule(profile, 'roster', m.unit_id, bundle.units) ||
+                  canEditModule(profile, 'personnel', m.unit_id, bundle.units);
+                const rowCanEditProfile = canEditModule(
+                  profile,
+                  'roster',
+                  m.unit_id,
+                  bundle.units
+                );
+
+                return (
+                  <div key={m.id} className="p-4 space-y-3">
+                    {/* 第一列：階級＋姓名＋狀態徽章 */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 border border-slate-700 whitespace-nowrap shrink-0">
+                            {m.rank || '—'}
+                          </span>
+                          <span className="font-semibold text-white text-base">
+                            {m.full_name}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/25 font-mono text-[11px] whitespace-nowrap shrink-0">
+                            血型 {m.blood_type || '未知'}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-400 mt-1">
+                          {m.duty_title || '未填職務'}
+                          {m.service_no && (
+                            <span className="ml-1.5 font-mono text-slate-500">
+                              #{m.service_no}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <span
+                        className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border ${st.badgeClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${st.dotClass}`} />
+                        {st.label}
+                      </span>
+                    </div>
+
+                    {/* 第二列：單位路徑與個人資料 */}
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-1.5 text-xs">
+                      <div className="text-slate-300 font-medium leading-snug">{unitPath}</div>
+                      <div className="text-slate-400">
+                        專長：<span className="text-slate-200">{m.mos_specialty || '未填專長'}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                        <span>生日：{m.birth_date || '—'}</span>
+                        {m.emergency_contact && <span>聯絡：{m.emergency_contact}</span>}
+                      </div>
+                    </div>
+
+                    {/* 第三列：時間／地點／附記 */}
+                    {(m.status_changed_at || m.location_name || hasCoords || m.status_notes) && (
+                      <div className="text-xs space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-400">
+                          <span className="text-slate-300">{m.location_name || '已標定座標'}</span>
+                          <span className="font-mono">{formatDateTime(m.status_changed_at)}</span>
+                        </div>
+                        {hasCoords && (
+                          <div className="text-[11px] text-sky-400/90 font-mono">
+                            {m.latitude!.toFixed(5)}, {m.longitude!.toFixed(5)}
+                            {m.mgrs ? ` · ${m.mgrs}` : ''}
+                          </div>
+                        )}
+                        {m.status_notes && (
+                          <div className="text-xs text-amber-200/85 leading-snug">
+                            附記：{m.status_notes}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 第四列：操作按鈕 */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {rowCanMark && (
+                        <button
+                          type="button"
+                          onClick={() => openMarkStatusModal(m)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium transition whitespace-nowrap"
+                        >
+                          <Activity className="w-3.5 h-3.5" />
+                          標記狀態
+                        </button>
+                      )}
+
+                      {hasCoords ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMapPreview({
+                              title: `${m.rank} ${m.full_name}（${st.label}）`,
+                              lat: m.latitude!,
+                              lng: m.longitude!,
+                              subtitle: `${unitPath} · ${m.location_name || ''} · ${formatDateTime(m.status_changed_at)}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600/80 text-emerald-300 hover:text-white text-xs transition whitespace-nowrap"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          地圖
+                        </button>
+                      ) : mapsUrl ? (
+                        <a
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600/80 text-emerald-300 hover:text-white text-xs transition whitespace-nowrap"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          地圖
+                        </a>
+                      ) : null}
+
+                      {hasCoords && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadAtakCot(m)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-600/80 text-amber-300 hover:text-white text-xs transition whitespace-nowrap"
+                        >
+                          <Radio className="w-3.5 h-3.5" />
+                          ATAK
+                        </button>
+                      )}
+
+                      {rowCanEditProfile && (
+                        <div className="ml-auto inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditMemberModal(m)}
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                            title="編輯人員基本資料"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleDeleteMember(m)}
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white transition"
+                            title="從名冊移除"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* 桌機／平板版名冊表格 */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[1020px] text-sm text-left">
+              <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800 whitespace-nowrap">
                 <tr>
                   <th className="px-4 py-3.5 font-medium">單位階層</th>
                   <th className="px-4 py-3.5 font-medium">階級／職務／姓名</th>
@@ -656,7 +828,7 @@ export function RosterModule({
 
                     return (
                       <tr key={m.id} className="hover:bg-slate-800/40 transition align-top">
-                        <td className="px-4 py-3.5 max-w-[190px]">
+                        <td className="px-4 py-3.5 min-w-[160px] max-w-[220px]">
                           <div className="text-xs font-medium text-slate-200 leading-snug">
                             {unitPath}
                           </div>
@@ -679,16 +851,18 @@ export function RosterModule({
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5">
+                        <td className="px-4 py-3.5 min-w-[210px]">
                           <div className="flex flex-wrap items-center gap-1.5 text-xs">
                             <span className="text-slate-200">{m.mos_specialty || '未填專長'}</span>
-                            <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/25 font-mono text-[11px]">
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/25 font-mono text-[11px] whitespace-nowrap">
                               血型 {m.blood_type || '未知'}
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-1 space-x-2">
-                            <span>生日：{m.birth_date || '—'}</span>
-                            {m.emergency_contact && <span>｜聯絡：{m.emergency_contact}</span>}
+                          <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
+                            <span className="whitespace-nowrap">生日：{m.birth_date || '—'}</span>
+                            {m.emergency_contact && (
+                              <span className="whitespace-nowrap">｜聯絡：{m.emergency_contact}</span>
+                            )}
                           </div>
                         </td>
 
@@ -862,9 +1036,83 @@ export function RosterModule({
       ) : (
         /* 頁籤 2：狀態異動歷程與定位紀錄 */
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800">
+          {/* 手機版歷程卡片 */}
+          <div className="md:hidden divide-y divide-slate-800/80">
+            {scopedEvents.length === 0 ? (
+              <div className="px-5 py-10 text-center text-sm text-slate-500">
+                尚無狀態異動歷程紀錄
+              </div>
+            ) : (
+              scopedEvents.map((ev) => {
+                const prevMeta = getPersonnelStateMeta(ev.previous_status);
+                const nextMeta = getPersonnelStateMeta(ev.new_status);
+                const unitPath = getUnitFullPath(bundle.units, ev.unit_id);
+                const hasCoords = ev.latitude !== null && ev.longitude !== null;
+
+                return (
+                  <div key={ev.id} className="p-4 space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-white text-sm">{ev.person_name}</div>
+                        <div className="text-slate-400 mt-0.5">{unitPath}</div>
+                      </div>
+                      <span className="font-mono text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+                        {formatDateTime(ev.event_time)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded border whitespace-nowrap ${prevMeta.badgeClass}`}>
+                          {prevMeta.label}
+                        </span>
+                        <span className="text-slate-500">→</span>
+                        <span className={`font-semibold px-2 py-0.5 rounded border whitespace-nowrap ${nextMeta.badgeClass}`}>
+                          {nextMeta.label}
+                        </span>
+                      </div>
+                      {hasCoords && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMapPreview({
+                              title: `${ev.person_name}（${nextMeta.label}）`,
+                              lat: ev.latitude!,
+                              lng: ev.longitude!,
+                              subtitle: `${unitPath} · ${ev.location_name} · ${formatDateTime(ev.event_time)}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-600 text-emerald-300 hover:text-white whitespace-nowrap"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          定位
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5 space-y-1">
+                      <div className="text-slate-200">{ev.location_name || '—'}</div>
+                      {hasCoords && (
+                        <div className="font-mono text-[11px] text-sky-400">
+                          {ev.latitude!.toFixed(5)}, {ev.longitude!.toFixed(5)}
+                          {ev.mgrs ? ` (${ev.mgrs})` : ''}
+                        </div>
+                      )}
+                      {ev.notes && <div className="text-amber-200/85 leading-snug">{ev.notes}</div>}
+                      <div className="text-[11px] text-slate-500">
+                        回報人：{ev.recorded_by_name || '系統'}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* 桌機／平板版歷程表格 */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[820px] text-sm text-left">
+              <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800 whitespace-nowrap">
                 <tr>
                   <th className="px-4 py-3.5 font-medium">事件時間</th>
                   <th className="px-4 py-3.5 font-medium">單位與人員</th>

@@ -233,8 +233,8 @@ export function AdminUnitsPanel({
       {/* 現有單位清單 */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800">
+          <table className="w-full min-w-[780px] text-sm text-left">
+            <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800 whitespace-nowrap">
               <tr>
                 <th className="px-5 py-3.5 font-medium">排序</th>
                 <th className="px-4 py-3.5 font-medium">代號</th>

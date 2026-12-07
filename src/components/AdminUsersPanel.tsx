@@ -224,8 +224,8 @@ export function AdminUsersPanel({
       {/* 使用者清單 */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800">
+          <table className="w-full min-w-[760px] text-sm text-left">
+            <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800 whitespace-nowrap">
               <tr>
                 <th className="px-5 py-3.5 font-medium">人員／帳號</th>
                 <th className="px-4 py-3.5 font-medium">狀態與角色</th>

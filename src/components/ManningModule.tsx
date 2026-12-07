@@ -144,8 +144,8 @@ export function ManningModule({
       {/* 各單位編現表格 */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800">
+          <table className="w-full min-w-[780px] text-sm text-left">
+            <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800 whitespace-nowrap">
               <tr>
                 <th className="px-5 py-3.5 font-medium">單位</th>
                 <th className="px-4 py-3.5 font-medium text-right">編制</th>
@@ -167,7 +167,7 @@ export function ManningModule({
 
                 return (
                   <tr key={row.unit.id} className={isEditing ? 'bg-sky-950/25' : 'hover:bg-slate-800/40'}>
-                    <td className="px-5 py-4">
+                    <td className="px-5 py-4 whitespace-nowrap">
                       <div
                         className="flex items-center gap-2"
                         style={{ paddingLeft: `${row.depth * 18}px` }}
@@ -177,7 +177,7 @@ export function ManningModule({
                           <div className="font-semibold text-white flex items-center gap-1.5">
                             <span>{row.unit.name}</span>
                             {row.rosterCount > 0 && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 whitespace-nowrap shrink-0">
                                 名冊同步
                               </span>
                             )}

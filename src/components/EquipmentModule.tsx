@@ -326,8 +326,8 @@ export function EquipmentModule({
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-950/40 text-xs text-slate-400 border-b border-slate-800/80">
+                <table className="w-full min-w-[600px] text-sm text-left">
+                  <thead className="bg-slate-950/40 text-xs text-slate-400 border-b border-slate-800/80 whitespace-nowrap">
                     <tr>
                       <th className="px-5 py-2.5 font-medium w-32">裝備類別</th>
                       <th className="px-4 py-2.5 font-medium text-right w-32">現有數</th>
@@ -348,7 +348,7 @@ export function EquipmentModule({
 
                       return (
                         <tr key={row.category} className="hover:bg-slate-800/30">
-                          <td className="px-5 py-3 font-medium text-slate-200">{row.label}</td>
+                          <td className="px-5 py-3 font-medium text-slate-200 whitespace-nowrap">{row.label}</td>
                           <td className="px-4 py-3 text-right tabular-nums">
                             {isEditing ? (
                               <input
