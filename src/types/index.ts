@@ -129,7 +129,7 @@ export const EQUIPMENT_CATEGORIES: {
   { key: 'uav', label: '無人機', shortLabel: '無人機' },
 ];
 
-export type ModuleKey = 'manning' | 'personnel' | 'equipment' | 'roster' | 'mortuary';
+export type ModuleKey = 'manning' | 'personnel' | 'equipment' | 'roster' | 'mortuary' | 's1_ops';
 
 export type NavTab =
   | 'overview'
@@ -174,6 +174,8 @@ export interface UserProfile {
   can_edit_roster: boolean;
   can_view_mortuary?: boolean;
   can_edit_mortuary?: boolean;
+  can_view_s1_ops?: boolean;
+  can_edit_s1_ops?: boolean;
   is_civil_carrier?: boolean;
   can_manage_units: boolean;
   can_manage_users: boolean;

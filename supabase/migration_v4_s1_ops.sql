@@ -5,6 +5,17 @@
 -- 特性：冪等可重複執行，不影響既有資料與帳號
 -- ============================================================================
 
+-- 0. 補齊 user_profiles 人事官作業獨立權限欄位（can_view_s1_ops / can_edit_s1_ops）
+ALTER TABLE public.user_profiles
+  ADD COLUMN IF NOT EXISTS can_view_s1_ops BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS can_edit_s1_ops BOOLEAN NOT NULL DEFAULT false;
+
+-- 既有管理員與具人事／名冊編輯權限之非民間帳號自動補齊人事官作業權限
+UPDATE public.user_profiles
+SET can_view_s1_ops = true, can_edit_s1_ops = true
+WHERE role = 'admin'
+   OR (COALESCE(is_civil_carrier, false) = false AND (can_edit_personnel = true OR can_edit_roster = true));
+
 -- 1. 擴充 personnel_status：加入 captured_count（被俘人數）
 ALTER TABLE public.personnel_status
   ADD COLUMN IF NOT EXISTS captured_count INTEGER NOT NULL DEFAULT 0;
@@ -182,10 +193,8 @@ CREATE POLICY "daily_combat_reports_select" ON public.daily_combat_reports
         AND COALESCE(up.is_civil_carrier, false) = false
         AND (
           up.role = 'admin'
-          OR up.can_view_personnel = true
-          OR up.can_edit_personnel = true
-          OR up.can_view_roster = true
-          OR up.can_edit_roster = true
+          OR up.can_view_s1_ops = true
+          OR up.can_edit_s1_ops = true
         )
     )
     AND public.can_access_unit_fn(unit_id)
@@ -202,8 +211,7 @@ CREATE POLICY "daily_combat_reports_write" ON public.daily_combat_reports
         AND COALESCE(up.is_civil_carrier, false) = false
         AND (
           up.role = 'admin'
-          OR up.can_edit_personnel = true
-          OR up.can_edit_roster = true
+          OR up.can_edit_s1_ops = true
         )
     )
     AND public.can_access_unit_fn(unit_id)
@@ -216,8 +224,7 @@ CREATE POLICY "daily_combat_reports_write" ON public.daily_combat_reports
         AND COALESCE(up.is_civil_carrier, false) = false
         AND (
           up.role = 'admin'
-          OR up.can_edit_personnel = true
-          OR up.can_edit_roster = true
+          OR up.can_edit_s1_ops = true
         )
     )
     AND public.can_access_unit_fn(unit_id)
@@ -234,10 +241,8 @@ CREATE POLICY "replacement_requests_select" ON public.replacement_requests
         AND COALESCE(up.is_civil_carrier, false) = false
         AND (
           up.role = 'admin'
-          OR up.can_view_personnel = true
-          OR up.can_edit_personnel = true
-          OR up.can_view_roster = true
-          OR up.can_edit_roster = true
+          OR up.can_view_s1_ops = true
+          OR up.can_edit_s1_ops = true
         )
     )
     AND public.can_access_unit_fn(unit_id)
@@ -254,8 +259,7 @@ CREATE POLICY "replacement_requests_write" ON public.replacement_requests
         AND COALESCE(up.is_civil_carrier, false) = false
         AND (
           up.role = 'admin'
-          OR up.can_edit_personnel = true
-          OR up.can_edit_roster = true
+          OR up.can_edit_s1_ops = true
         )
     )
     AND public.can_access_unit_fn(unit_id)
@@ -268,8 +272,7 @@ CREATE POLICY "replacement_requests_write" ON public.replacement_requests
         AND COALESCE(up.is_civil_carrier, false) = false
         AND (
           up.role = 'admin'
-          OR up.can_edit_personnel = true
-          OR up.can_edit_roster = true
+          OR up.can_edit_s1_ops = true
         )
     )
     AND public.can_access_unit_fn(unit_id)

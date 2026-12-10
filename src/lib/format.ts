@@ -516,6 +516,10 @@ export function canViewModule(profile: UserProfile | null, module: ModuleKey): b
           profile.can_view_roster ||
           profile.can_edit_roster
       );
+    case 's1_ops':
+      return Boolean(
+        !profile.is_civil_carrier && (profile.can_view_s1_ops || profile.can_edit_s1_ops)
+      );
   }
 }
 
@@ -539,6 +543,8 @@ export function canEditModule(
       return profile.can_edit_roster;
     case 'mortuary':
       return Boolean(profile.can_edit_mortuary || profile.can_edit_roster);
+    case 's1_ops':
+      return Boolean(!profile.is_civil_carrier && profile.can_edit_s1_ops);
   }
 }
 

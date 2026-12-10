@@ -46,7 +46,8 @@ function getFirstAllowedTab(profile: UserProfile): NavTab | null {
     canViewModule(profile, 'personnel') ||
     canViewModule(profile, 'equipment') ||
     canViewModule(profile, 'roster') ||
-    canViewModule(profile, 'mortuary')
+    canViewModule(profile, 'mortuary') ||
+    canViewModule(profile, 's1_ops')
   ) {
     return 'overview';
   }
@@ -66,10 +67,11 @@ function isTabAllowed(profile: UserProfile, tab: NavTab): boolean {
         canViewModule(profile, 'personnel') ||
         canViewModule(profile, 'equipment') ||
         canViewModule(profile, 'roster') ||
-        canViewModule(profile, 'mortuary')
+        canViewModule(profile, 'mortuary') ||
+        canViewModule(profile, 's1_ops')
       );
     case 's1_ops':
-      return canViewModule(profile, 'roster') || canViewModule(profile, 'personnel');
+      return canViewModule(profile, 's1_ops');
     case 'roster':
       return canViewModule(profile, 'roster');
     case 'mortuary':

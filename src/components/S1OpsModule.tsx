@@ -108,8 +108,7 @@ export function S1OpsModule({
   );
   const scopedIds = useMemo(() => new Set(scopedUnits.map((u) => u.id)), [scopedUnits]);
 
-  const canEdit =
-    canEditModule(profile, 'personnel') || canEditModule(profile, 'roster');
+  const canEdit = canEditModule(profile, 's1_ops');
   const isBrigadeReviewer = profile.role === 'admin' || profile.all_units;
 
   const anchorUnit = useMemo(() => {

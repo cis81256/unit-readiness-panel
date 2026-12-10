@@ -55,6 +55,7 @@ export function Layout({
   const showEquipment = !isCivilCarrier && canViewModule(profile, 'equipment');
   const showRoster = !isCivilCarrier && canViewModule(profile, 'roster');
   const showMortuary = canViewModule(profile, 'mortuary');
+  const showS1Ops = !isCivilCarrier && canViewModule(profile, 's1_ops');
   const showUsersAdmin = !isCivilCarrier && canManageUsers(profile);
   const showUnitsAdmin = !isCivilCarrier && canManageUnits(profile);
 
@@ -79,13 +80,15 @@ export function Layout({
       id: 'overview',
       label: '綜合戰力總覽',
       icon: <LayoutDashboard className="w-4 h-4" />,
-      visible: !isCivilCarrier && (showManning || showPersonnel || showEquipment || showRoster || showMortuary),
+      visible:
+        !isCivilCarrier &&
+        (showManning || showPersonnel || showEquipment || showRoster || showMortuary || showS1Ops),
     },
     {
       id: 's1_ops',
       label: '人事官作業',
       icon: <FileSpreadsheet className="w-4 h-4" />,
-      visible: !isCivilCarrier && (showRoster || showPersonnel),
+      visible: showS1Ops,
     },
     {
       id: 'roster',

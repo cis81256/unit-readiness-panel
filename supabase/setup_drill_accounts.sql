@@ -47,6 +47,8 @@ BEGIN
     can_edit_equipment = false,
     can_view_mortuary  = true,
     can_edit_mortuary  = false,
+    can_view_s1_ops    = true,
+    can_edit_s1_ops    = true,
     can_manage_units   = false,
     can_manage_users   = false
   WHERE lower(email) = 'squad@drill.local';
@@ -71,6 +73,8 @@ BEGIN
     can_edit_equipment = false,
     can_view_mortuary  = true,
     can_edit_mortuary  = true,
+    can_view_s1_ops    = true,
+    can_edit_s1_ops    = true,
     can_manage_units   = false,
     can_manage_users   = false
   WHERE lower(email) = 's1@drill.local';
@@ -95,6 +99,8 @@ BEGIN
     can_edit_equipment = false,
     can_view_mortuary  = true,
     can_edit_mortuary  = true,
+    can_view_s1_ops    = false,
+    can_edit_s1_ops    = false,
     can_manage_units   = false,
     can_manage_users   = false
   WHERE lower(email) = 'carrier@drill.local';

@@ -237,14 +237,14 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       canMortuary
         ? supabase.from('mortuary_contacts').select('*')
         : Promise.resolve({ data: [] as MortuaryContact[], error: null }),
-      !profile.is_civil_carrier && (canRoster || canViewModule(profile, 'personnel'))
+      canViewModule(profile, 's1_ops')
         ? supabase
             .from('daily_combat_reports')
             .select('*')
             .order('period_end', { ascending: false })
             .limit(60)
         : Promise.resolve({ data: [] as DailyCombatReport[], error: null }),
-      !profile.is_civil_carrier && (canRoster || canViewModule(profile, 'personnel'))
+      canViewModule(profile, 's1_ops')
         ? supabase
             .from('replacement_requests')
             .select('*')
@@ -318,16 +318,12 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
     mortuaryColdChain: canMortuary ? [...store.mortuaryColdChain] : [],
     mortuaryHandoverPoints: canMortuary ? [...store.mortuaryHandoverPoints] : [],
     mortuaryContacts: canMortuary ? [...store.mortuaryContacts] : [],
-    dailyCombatReports:
-      !profile.is_civil_carrier &&
-      (canViewModule(profile, 'roster') || canViewModule(profile, 'personnel'))
-        ? (store.dailyCombatReports ?? []).filter((r) => accessibleIds.has(r.unit_id))
-        : [],
-    replacementRequests:
-      !profile.is_civil_carrier &&
-      (canViewModule(profile, 'roster') || canViewModule(profile, 'personnel'))
-        ? (store.replacementRequests ?? []).filter((r) => accessibleIds.has(r.unit_id))
-        : [],
+    dailyCombatReports: canViewModule(profile, 's1_ops')
+      ? (store.dailyCombatReports ?? []).filter((r) => accessibleIds.has(r.unit_id))
+      : [],
+    replacementRequests: canViewModule(profile, 's1_ops')
+      ? (store.replacementRequests ?? []).filter((r) => accessibleIds.has(r.unit_id))
+      : [],
   };
 }
 
@@ -984,6 +980,8 @@ export async function updateUserPermissions(
         can_edit_roster: target.can_edit_roster,
         can_view_mortuary: Boolean(target.can_view_mortuary),
         can_edit_mortuary: Boolean(target.can_edit_mortuary),
+        can_view_s1_ops: Boolean(target.can_view_s1_ops),
+        can_edit_s1_ops: Boolean(target.can_edit_s1_ops),
         is_civil_carrier: Boolean(target.is_civil_carrier),
         can_manage_units: target.can_manage_units,
         can_manage_users: target.can_manage_users,

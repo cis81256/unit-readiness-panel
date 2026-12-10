@@ -70,6 +70,8 @@ export function AdminUsersPanel({
           can_edit_roster: false,
           can_view_mortuary: true,
           can_edit_mortuary: true,
+          can_view_s1_ops: false,
+          can_edit_s1_ops: false,
           is_civil_carrier: true,
           can_manage_units: false,
           can_manage_users: false,
@@ -92,6 +94,8 @@ export function AdminUsersPanel({
           can_edit_roster: true,
           can_view_mortuary: true,
           can_edit_mortuary: true,
+          can_view_s1_ops: true,
+          can_edit_s1_ops: true,
           can_manage_units: true,
           can_manage_users: true,
         };
@@ -112,6 +116,8 @@ export function AdminUsersPanel({
           can_edit_roster: false,
           can_view_mortuary: true,
           can_edit_mortuary: false,
+          can_view_s1_ops: true,
+          can_edit_s1_ops: false,
           can_manage_units: false,
           can_manage_users: false,
         };
@@ -131,6 +137,8 @@ export function AdminUsersPanel({
           can_edit_roster: true,
           can_view_mortuary: true,
           can_edit_mortuary: true,
+          can_view_s1_ops: true,
+          can_edit_s1_ops: true,
           can_manage_units: false,
           can_manage_users: false,
         };
@@ -149,6 +157,8 @@ export function AdminUsersPanel({
         can_edit_roster: false,
         can_view_mortuary: true,
         can_edit_mortuary: true,
+        can_view_s1_ops: false,
+        can_edit_s1_ops: false,
         can_manage_units: false,
         can_manage_users: false,
       };
@@ -340,6 +350,7 @@ export function AdminUsersPanel({
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {renderPermTag(u.can_view_roster, u.can_edit_roster, '名冊')}
+                            {renderPermTag(Boolean(u.can_view_s1_ops), Boolean(u.can_edit_s1_ops), '人事作業')}
                             {renderPermTag(Boolean(u.can_view_mortuary), Boolean(u.can_edit_mortuary), '軍墓')}
                             {renderPermTag(u.can_view_manning, u.can_edit_manning, '編現')}
                             {renderPermTag(u.can_view_personnel, u.can_edit_personnel, '現員')}
@@ -369,6 +380,8 @@ export function AdminUsersPanel({
                               can_edit_roster: Boolean(u.can_edit_roster),
                               can_view_mortuary: Boolean(u.can_view_mortuary),
                               can_edit_mortuary: Boolean(u.can_edit_mortuary),
+                              can_view_s1_ops: Boolean(u.can_view_s1_ops),
+                              can_edit_s1_ops: Boolean(u.can_edit_s1_ops),
                               is_civil_carrier: Boolean(u.is_civil_carrier),
                               allowed_unit_ids: [...u.allowed_unit_ids],
                             });
@@ -488,6 +501,8 @@ export function AdminUsersPanel({
                               can_edit_equipment: false,
                               can_view_roster: false,
                               can_edit_roster: false,
+                              can_view_s1_ops: false,
+                              can_edit_s1_ops: false,
                             }
                           : {}),
                       })
@@ -599,6 +614,11 @@ export function AdminUsersPanel({
                     <div className="bg-slate-950/70 border border-slate-800 rounded-xl divide-y divide-slate-800">
                       {[
                         {
+                          label: '人事官作業（戰鬥人員日報表、兵員補充申請附件八／九與 A4 列印）',
+                          viewKey: 'can_view_s1_ops' as const,
+                          editKey: 'can_edit_s1_ops' as const,
+                        },
+                        {
                           label: '單位人員名冊（個人資料、血型、生日、增刪與狀態標記）',
                           viewKey: 'can_view_roster' as const,
                           editKey: 'can_edit_roster' as const,
@@ -614,7 +634,7 @@ export function AdminUsersPanel({
                           editKey: 'can_edit_manning' as const,
                         },
                         {
-                          label: '現員狀態（存活、輕傷、重傷、死亡、失蹤與標記同步）',
+                          label: '現員狀態（存活、輕傷、重傷、死亡、失蹤、被俘與標記同步）',
                           viewKey: 'can_view_personnel' as const,
                           editKey: 'can_edit_personnel' as const,
                         },
