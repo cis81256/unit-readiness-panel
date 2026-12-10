@@ -67,6 +67,50 @@ export function getRateTone(pct: number | null): {
   };
 }
 
+/** 主戰裝備妥善率警戒門檻（低於 90% 進入琥珀警示，低於 75% 進入紅色警戒） */
+export function getEquipmentRateTone(pct: number | null): {
+  text: string;
+  bar: string;
+  badge: string;
+  label: string;
+  isWarning: boolean;
+} {
+  if (pct === null) {
+    return {
+      text: 'text-slate-400',
+      bar: 'bg-slate-600',
+      badge: 'bg-slate-800 text-slate-300 border-slate-700',
+      label: '無編配',
+      isWarning: false,
+    };
+  }
+  if (pct >= 90) {
+    return {
+      text: 'text-emerald-400',
+      bar: 'bg-emerald-500',
+      badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+      label: '良好',
+      isWarning: false,
+    };
+  }
+  if (pct >= 75) {
+    return {
+      text: 'text-amber-300',
+      bar: 'bg-amber-400',
+      badge: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+      label: '低於90%',
+      isWarning: true,
+    };
+  }
+  return {
+    text: 'text-rose-400',
+    bar: 'bg-rose-500',
+    badge: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+    label: '警戒',
+    isWarning: true,
+  };
+}
+
 /** 計算現員狀態五項總計 */
 export function sumPersonnelStatus(row?: PersonnelStatus | null): number {
   if (!row) return 0;

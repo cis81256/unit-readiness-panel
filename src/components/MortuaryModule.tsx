@@ -418,15 +418,15 @@ export function MortuaryModule({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* 標題區 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 sm:gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2.5">
-            <FileCheck2 className="w-6 h-6 text-sky-400" />
+          <h1 className="text-lg sm:text-2xl font-bold text-white flex items-center gap-2">
+            <FileCheck2 className="w-5 h-5 sm:w-6 sm:h-6 text-sky-400 shrink-0" />
             旅級軍墓勤務與冷鏈交接管制
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-slate-400 mt-0.5 sm:mt-1">
             落實「前線最小化處置 20% → 24h 物動冷鏈離場 → 地方民政接管 80%」，與人員名冊死亡標記自動連動
           </p>
         </div>
@@ -434,7 +434,7 @@ export function MortuaryModule({
 
       {feedback && (
         <div
-          className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm ${
+          className={`flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-xl border text-xs sm:text-sm ${
             feedback.type === 'ok'
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
               : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
@@ -449,96 +449,160 @@ export function MortuaryModule({
         </div>
       )}
 
-      {/* 核心作戰 KPI 卡片 */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs text-slate-400 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-amber-400" />
-            待離場／後送中
+      {/* 核心作戰 KPI 卡片：強化逾 24h 紅警視覺層次、心輔獨立小徽章 */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        <div className="bg-slate-900 border border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col justify-between">
+          <div className="text-[11px] sm:text-xs text-slate-400 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">待離場／後送中</span>
           </div>
-          <div className="mt-1.5 text-2xl font-bold text-amber-300 tabular-nums">
-            {kpis.pending}
-            <span className="text-xs font-normal text-slate-500 ml-1">/ {kpis.total} 案</span>
+          <div className="mt-1 sm:mt-1.5 flex items-baseline gap-1 tabular-nums">
+            <span className="text-xl sm:text-2xl font-bold text-amber-300">{kpis.pending}</span>
+            <span className="text-[11px] sm:text-xs font-normal text-slate-500">
+              / {kpis.total} 案
+            </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">目標 24 小時內完成冷鏈離場</div>
+          <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">
+            目標 24h 內完成冷鏈離場
+          </div>
         </div>
 
         <div
-          className={`rounded-2xl border p-4 ${
+          className={`rounded-xl sm:rounded-2xl border p-3 sm:p-4 flex flex-col justify-between transition ${
             kpis.over24h > 0
-              ? 'bg-rose-500/10 border-rose-500/40'
+              ? 'bg-rose-500/15 border-rose-500/60 ring-1 ring-rose-500/40 shadow-md shadow-rose-950/50'
               : 'bg-slate-900 border-slate-800'
           }`}
         >
-          <div className="text-xs text-slate-300 flex items-center gap-1.5">
-            <AlertTriangle
-              className={`w-3.5 h-3.5 ${kpis.over24h > 0 ? 'text-rose-400' : 'text-slate-500'}`}
-            />
-            逾 24h 防疫紅警
+          <div className="flex items-center justify-between gap-1">
+            <div
+              className={`text-[11px] sm:text-xs flex items-center gap-1.5 min-w-0 ${
+                kpis.over24h > 0 ? 'text-rose-200 font-semibold' : 'text-slate-400'
+              }`}
+            >
+              <AlertTriangle
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  kpis.over24h > 0 ? 'text-rose-400 animate-pulse' : 'text-slate-500'
+                }`}
+              />
+              <span className="truncate">逾 24h 防疫紅警</span>
+            </div>
+            {kpis.over24h > 0 && (
+              <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-500/50 text-[10px] font-bold text-rose-200 animate-pulse">
+                緊急
+              </span>
+            )}
           </div>
           <div
-            className={`mt-1.5 text-2xl font-bold tabular-nums ${
-              kpis.over24h > 0 ? 'text-rose-400' : 'text-emerald-400'
+            className={`mt-1 sm:mt-1.5 text-xl sm:text-2xl font-bold tabular-nums ${
+              kpis.over24h > 0 ? 'text-rose-300' : 'text-emerald-400'
             }`}
           >
             {kpis.over24h}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">高溫防疫底線管控</div>
+          <div
+            className={`text-[10px] sm:text-[11px] mt-0.5 truncate ${
+              kpis.over24h > 0 ? 'text-rose-200/80' : 'text-slate-500'
+            }`}
+          >
+            {kpis.over24h > 0 ? '須立即調派冷凍車離場' : '高溫防疫底線管控'}
+          </div>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs text-slate-400 flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-purple-400" />
-            未帶離／臨時埋葬
+        <div className="bg-slate-900 border border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col justify-between">
+          <div className="text-[11px] sm:text-xs text-slate-400 flex items-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <span className="truncate">未帶離／臨時埋葬</span>
           </div>
-          <div className="mt-1.5 text-2xl font-bold text-purple-300 tabular-nums">
+          <div className="mt-1 sm:mt-1.5 text-xl sm:text-2xl font-bold text-purple-300 tabular-nums">
             {kpis.exceptionPts}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">列管座標供戰後起掘搜尋</div>
+          <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">
+            列管座標供戰後起掘搜尋
+          </div>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs text-slate-400 flex items-center gap-1.5">
-            <HeartHandshake className="w-3.5 h-3.5 text-emerald-400" />
-            已接管結案／心輔
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-emerald-400 tabular-nums">
-            {kpis.completed}
-            <span className="text-xs font-normal text-sky-300 ml-1.5">
+        <div className="bg-slate-900 border border-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="text-[11px] sm:text-xs text-slate-400 flex items-center gap-1.5 min-w-0">
+              <HeartHandshake className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate">已接管結案</span>
+            </div>
+            <span
+              className={`shrink-0 inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border tabular-nums whitespace-nowrap ${
+                kpis.counselingCount > 0
+                  ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+                  : 'bg-slate-800 text-slate-400 border-slate-700'
+              }`}
+              title="政戰協勤官兵心輔列管件數"
+            >
               心輔 {kpis.counselingCount}
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">民政接管與協勤減壓關懷</div>
+          <div className="mt-1 sm:mt-1.5 text-xl sm:text-2xl font-bold text-emerald-400 tabular-nums">
+            {kpis.completed}
+          </div>
+          <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">
+            民政接管與協勤減壓關懷
+          </div>
         </div>
       </div>
 
-      {/* 四大子分頁切換列（手機可橫向捲動不擠壓） */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex overflow-x-auto max-w-full items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
-          {(
-            [
-              { id: 'cases', label: `三段式點交案件 (${scopedCases.length})`, icon: ClipboardCheck },
-              { id: 'facilities', label: `葬務場地防呆 (${bundle.mortuaryFacilities.length})`, icon: Building2 },
-              { id: 'cold_chain', label: `冷鏈車隊與交接點`, icon: Truck },
-              { id: 'contacts', label: `軍民對口與分工`, icon: Phone },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSubTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
-                  active ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+      {/* 四大子分頁切換列（手機精簡標籤＋右側漸層捲動提示，避免右側分頁被察覺不到） */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="relative max-w-full sm:max-w-none">
+          <div className="flex overflow-x-auto no-scrollbar max-w-full items-center gap-1 p-1 pr-7 sm:pr-1 rounded-xl bg-slate-900 border border-slate-800">
+            {(
+              [
+                {
+                  id: 'cases',
+                  label: `三段式點交案件 (${scopedCases.length})`,
+                  shortLabel: `點交案件 (${scopedCases.length})`,
+                  icon: ClipboardCheck,
+                },
+                {
+                  id: 'facilities',
+                  label: `葬務場地防呆 (${bundle.mortuaryFacilities.length})`,
+                  shortLabel: `場地防呆 (${bundle.mortuaryFacilities.length})`,
+                  icon: Building2,
+                },
+                {
+                  id: 'cold_chain',
+                  label: '冷鏈車隊與交接點',
+                  shortLabel: '冷鏈／交接點',
+                  icon: Truck,
+                },
+                {
+                  id: 'contacts',
+                  label: '軍民對口與分工',
+                  shortLabel: '軍民對口',
+                  icon: Phone,
+                },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = subTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSubTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap shrink-0 ${
+                    active ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">{tab.shortLabel}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          {/* 手機版右側漸層捲動提示 */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 top-0 bottom-0 w-9 rounded-r-xl bg-gradient-to-l from-slate-900 via-slate-900/80 to-transparent sm:hidden"
+          />
         </div>
 
         {(subTab === 'facilities' || subTab === 'cold_chain') && axes.length > 0 && (
@@ -564,9 +628,9 @@ export function MortuaryModule({
       {/* 分頁 1：三段式點交案件清單 */}
       {/* ================================================================= */}
       {subTab === 'cases' && (
-        <div className="space-y-4">
+        <div className="space-y-3 sm:space-y-4">
           {scopedCases.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center space-y-2">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 sm:p-10 text-center space-y-2">
               <div className="text-sm font-medium text-slate-300">目前此單位範圍內無軍墓勤務案件</div>
               <div className="text-xs text-slate-500">
                 於「單位人員名冊」中將任一官兵標記為「死亡」時，系統將自動產生點交單號並立案進入三段式交接管制。
@@ -578,6 +642,8 @@ export function MortuaryModule({
               const unitPath = getUnitFullPath(bundle.units, c.unit_id);
               const elapsed = getElapsedHours(c.death_time);
               const isOpenTransit = ['frontline', 'handover_point', 'in_transit'].includes(c.stage);
+              const isOverdue = isOpenTransit && elapsed >= 24;
+              const isUnassignedCarrier = isOpenTransit && !c.carrier_plate;
               const mapsUrl = buildGoogleMapsUrl(
                 c.stage === 'temp_burial' && c.burial_lat !== null ? c.burial_lat : c.death_lat,
                 c.stage === 'temp_burial' && c.burial_lng !== null ? c.burial_lng : c.death_lng,
@@ -588,9 +654,9 @@ export function MortuaryModule({
               const slaClass = !isOpenTransit
                 ? 'bg-slate-800 text-slate-300 border-slate-700'
                 : elapsed >= 24
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 animate-pulse'
+                  ? 'bg-rose-500/25 text-rose-200 border-rose-500/60 font-bold animate-pulse'
                   : elapsed >= 18
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/45'
                     : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
 
               const signCount = [
@@ -602,55 +668,83 @@ export function MortuaryModule({
               return (
                 <div
                   key={c.id}
-                  className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4"
+                  className={`rounded-2xl border p-3.5 sm:p-5 space-y-2.5 sm:space-y-3.5 transition ${
+                    isOverdue
+                      ? 'bg-gradient-to-b from-rose-950/30 via-slate-900 to-slate-900 border-rose-500/60 ring-1 ring-rose-500/25'
+                      : isUnassignedCarrier
+                        ? 'bg-slate-900 border-amber-500/35'
+                        : 'bg-slate-900 border-slate-800'
+                  }`}
                 >
+                  {/* 逾時或待派車警示頂條（手機快速辨識瓶頸） */}
+                  {(isOverdue || isUnassignedCarrier) && (
+                    <div className="flex flex-wrap items-center gap-1.5 -mt-0.5 pb-2 border-b border-slate-800/80 text-[11px]">
+                      {isOverdue && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/50 text-rose-200 font-semibold">
+                          <AlertTriangle className="w-3 h-3 text-rose-400" />
+                          逾 24h 防疫紅警（已超時 {(elapsed - 24).toFixed(1)}h）
+                        </span>
+                      )}
+                      {isUnassignedCarrier && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-300 font-semibold">
+                          <Truck className="w-3 h-3 text-amber-400" />
+                          待參四指派冷凍車
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {/* 卡片頂列 */}
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-slate-800 text-sky-300 border border-slate-700 whitespace-nowrap">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3">
+                    <div className="space-y-0.5 sm:space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span className="font-mono text-[11px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-800 text-sky-300 border border-slate-700 whitespace-nowrap">
                           {c.case_no}
                         </span>
-                        <span className="text-base font-bold text-white">
+                        <span className="text-sm sm:text-base font-bold text-white">
                           {c.rank} {c.person_name}
                         </span>
-                        <span className="text-xs text-slate-400">
+                        <span className="text-[11px] sm:text-xs text-slate-400">
                           {c.duty_title}
                           {c.service_no ? ` · #${c.service_no}` : ''}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-400">{unitPath}</div>
+                      <div className="text-[11px] sm:text-xs text-slate-400 truncate">{unitPath}</div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                       <span
-                        className={`text-xs font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap ${stageMeta.badgeClass}`}
+                        className={`text-[11px] sm:text-xs font-semibold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg border whitespace-nowrap ${stageMeta.badgeClass}`}
                       >
                         {stageMeta.label}
                       </span>
                       {isOpenTransit && (
                         <span
-                          className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border tabular-nums whitespace-nowrap ${slaClass}`}
+                          className={`inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg border tabular-nums whitespace-nowrap ${slaClass}`}
                         >
-                          <Clock className="w-3.5 h-3.5" />
-                          已歷時 {elapsed.toFixed(1)}h / 24h
+                          <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                          {elapsed.toFixed(1)}h / 24h
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* 三段式進度檢核摘要 */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-1">
-                      <div className="font-semibold text-amber-300">第一段：前線初處（20%）</div>
-                      <div className="text-slate-300">
-                        陣亡：{formatDateTime(c.death_time)}
+                  {/* 三段式進度檢核摘要（手機緊湊排版，方便單屏瀏覽多筆案件） */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 sm:gap-2.5 text-xs">
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5 sm:p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-amber-300 text-[11px] sm:text-xs">
+                          第一段：前線初處（20%）
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-mono">
+                          {formatDateTime(c.death_time)}
+                        </span>
                       </div>
-                      <div className="text-slate-400">
+                      <div className="text-[11px] sm:text-xs text-slate-300 truncate">
                         地點：{c.death_location || '—'}
                         {c.death_mgrs ? `（${c.death_mgrs}）` : ''}
                       </div>
-                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                      <div className="flex flex-wrap gap-x-2 gap-y-0.5 pt-0.5 text-[11px]">
                         <span className={c.dogtag_left_on_body && c.dogtag_attached_form ? 'text-emerald-400' : 'text-slate-500'}>
                           {chk(c.dogtag_left_on_body && c.dogtag_attached_form)} 名牌雙片
                         </span>
@@ -663,16 +757,31 @@ export function MortuaryModule({
                       </div>
                     </div>
 
-                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-1">
-                      <div className="font-semibold text-sky-300">第二段：旅交接點與冷鏈</div>
-                      <div className="text-slate-300">
+                    <div
+                      className={`rounded-xl border p-2.5 sm:p-3 space-y-1 ${
+                        isUnassignedCarrier
+                          ? 'bg-amber-500/[0.05] border-amber-500/35'
+                          : 'bg-slate-950/70 border-slate-800/80'
+                      }`}
+                    >
+                      <div className="font-semibold text-sky-300 text-[11px] sm:text-xs">
+                        第二段：旅交接點與冷鏈
+                      </div>
+                      <div className="text-[11px] sm:text-xs text-slate-300 truncate">
                         交接點：{c.handover_point_label || '尚未指定'}
                       </div>
-                      <div className="text-slate-400">
-                        冷凍車：{c.carrier_plate ? `${c.carrier_plate}（${c.carrier_driver || '—'}）` : '待參四指派'}
-                        {c.cabin_temp_c !== null ? ` · ${c.cabin_temp_c}°C` : ''}
+                      <div className="text-[11px] sm:text-xs truncate">
+                        <span className="text-slate-400">冷凍車：</span>
+                        {c.carrier_plate ? (
+                          <span className="text-slate-200">
+                            {c.carrier_plate}（{c.carrier_driver || '—'}）
+                            {c.cabin_temp_c !== null ? ` · ${c.cabin_temp_c}°C` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-amber-300 font-semibold">待參四指派</span>
+                        )}
                       </div>
-                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                      <div className="flex flex-wrap gap-x-2 gap-y-0.5 pt-0.5 text-[11px]">
                         <span className={c.body_bag_sealed && c.external_disinfected ? 'text-emerald-400' : 'text-slate-500'}>
                           {chk(c.body_bag_sealed && c.external_disinfected)} 裝袋消毒
                         </span>
@@ -685,15 +794,19 @@ export function MortuaryModule({
                       </div>
                     </div>
 
-                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-1">
-                      <div className="font-semibold text-emerald-300">第三／四段：民政接管與結案</div>
-                      <div className="text-slate-300">
+                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5 sm:p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-emerald-300 text-[11px] sm:text-xs">
+                          第三／四段：民政與結案
+                        </span>
+                        <span className="text-[10px] sm:text-[11px] text-slate-400 tabular-nums">
+                          簽收 <strong className="text-white">{signCount}/3</strong>
+                        </span>
+                      </div>
+                      <div className="text-[11px] sm:text-xs text-slate-300 truncate">
                         目的地：{c.destination_facility_name || '尚未分流指定'}
                       </div>
-                      <div className="text-slate-400">
-                        三方點交簽收：<strong className="text-white">{signCount} / 3</strong> 方已完成
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
+                      <div className="flex flex-wrap gap-x-2 gap-y-0.5 pt-0.5 text-[11px]">
                         <span className={c.belongings_returned ? 'text-emerald-400' : 'text-slate-500'}>
                           {chk(c.belongings_returned)} 遺物發還
                         </span>
@@ -701,20 +814,22 @@ export function MortuaryModule({
                           {chk(c.pension_settled)} 撫卹核定
                         </span>
                         {c.counseling_needed && (
-                          <span className="text-amber-300">★ 協勤心輔列管</span>
+                          <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-medium">
+                            心輔列管
+                          </span>
                         )}
                       </div>
                     </div>
                   </div>
 
                   {c.notes && (
-                    <div className="text-xs text-amber-200/85 bg-amber-500/5 border border-amber-500/20 rounded-xl px-3 py-2">
+                    <div className="text-[11px] sm:text-xs text-amber-200/85 bg-amber-500/5 border border-amber-500/20 rounded-xl px-2.5 sm:px-3 py-1.5 sm:py-2 leading-snug">
                       處置備註：{c.notes}
                     </div>
                   )}
 
                   {/* 底部操作列 */}
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
                     {rowEditable && (
                       <button
                         type="button"
@@ -725,20 +840,22 @@ export function MortuaryModule({
                             belongings_data: { ...c.belongings_data },
                           });
                         }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition whitespace-nowrap"
                       >
                         <ClipboardCheck className="w-3.5 h-3.5" />
-                        填報／更新三段式點交表
+                        <span className="sm:hidden">填報點交表</span>
+                        <span className="hidden sm:inline">填報／更新三段式點交表</span>
                       </button>
                     )}
 
                     <button
                       type="button"
                       onClick={() => printAnnex2Sheet(c, unitPath)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition whitespace-nowrap"
                     >
                       <Printer className="w-3.5 h-3.5 text-sky-400" />
-                      列印 A4 簽收表（三聯）
+                      <span className="sm:hidden">列印 A4</span>
+                      <span className="hidden sm:inline">列印 A4 簽收表（三聯）</span>
                     </button>
 
                     {mapsUrl && (
@@ -746,20 +863,22 @@ export function MortuaryModule({
                         href={mapsUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-emerald-600/80 text-emerald-300 hover:text-white text-xs transition whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-emerald-600/80 text-emerald-300 hover:text-white text-xs transition whitespace-nowrap"
                       >
                         <MapPin className="w-3.5 h-3.5" />
-                        Google 地圖
+                        <span className="sm:hidden">地圖</span>
+                        <span className="hidden sm:inline">Google 地圖</span>
                       </a>
                     )}
 
                     <button
                       type="button"
                       onClick={() => handleDownloadCot(c)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-600/80 text-amber-300 hover:text-white text-xs transition whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-600/80 text-amber-300 hover:text-white text-xs transition whitespace-nowrap"
                     >
                       <Radio className="w-3.5 h-3.5" />
-                      匯出 ATAK (.cot)
+                      <span className="sm:hidden">ATAK</span>
+                      <span className="hidden sm:inline">匯出 ATAK (.cot)</span>
                     </button>
                   </div>
                 </div>

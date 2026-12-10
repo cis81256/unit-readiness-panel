@@ -44,3 +44,12 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
+
+/* 行動版橫向滑動分頁隱藏捲軸，搭配右側漸層提示 */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

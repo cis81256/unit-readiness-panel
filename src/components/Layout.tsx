@@ -29,6 +29,7 @@ interface LayoutProps {
   onRefresh: () => void;
   onResetDemo?: () => void;
   refreshing: boolean;
+  headerActions?: ReactNode;
   children: ReactNode;
 }
 
@@ -41,6 +42,7 @@ export function Layout({
   onRefresh,
   onResetDemo,
   refreshing,
+  headerActions,
   children,
 }: LayoutProps) {
   const { profile, signOut, isDemoMode } = useAuth();
@@ -57,7 +59,7 @@ export function Layout({
   const unitTree = useMemo(() => buildUnitTreeList(units), [units]);
 
   function formatUnitOptionLabel(item: { unit: Unit; depth: number }) {
-    const indent = '  '.repeat(item.depth);
+    const indent = '\u00A0\u00A0'.repeat(Math.min(item.depth, 3));
     const branch = item.depth > 0 ? '└ ' : '';
     const code = item.unit.code.toUpperCase();
     let suffix = '';
@@ -288,22 +290,22 @@ export function Layout({
 
       {/* 右側主內容區 */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* 頂部工具列 */}
-        <header className="sticky top-0 z-30 bg-slate-950/90 backdrop-blur border-b border-slate-800 px-3 sm:px-6 py-3">
-          <div className="flex items-center justify-between gap-2">
+        {/* 頂部工具列：強化固定置頂毛玻璃與寬螢幕快速輔助控制 */}
+        <header className="sticky top-0 z-40 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/90 shadow-sm shadow-black/25 px-3 sm:px-6 py-2.5 sm:py-3">
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
             <div className="flex items-center gap-2 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden shrink-0 p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white"
+                className="lg:hidden shrink-0 p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white active:scale-95 transition"
                 aria-label="開啟選單"
               >
                 <Menu className="w-5 h-5" />
               </button>
 
               {showUnitSelector && (
-                <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-2.5 sm:px-3 py-1.5 flex-1 sm:flex-initial min-w-0 sm:max-w-md">
-                  <Filter className="w-4 h-4 text-sky-400 shrink-0" />
+                <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-900/95 border border-slate-800 hover:border-slate-700 rounded-xl px-2.5 sm:px-3 py-1.5 flex-1 md:flex-initial min-w-0 md:min-w-[240px] md:max-w-sm transition">
+                  <Filter className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
                   <label htmlFor="unit-filter" className="text-xs text-slate-400 hidden sm:inline shrink-0">
                     檢視單位：
                   </label>
@@ -312,7 +314,12 @@ export function Layout({
                     value={selectedUnitId}
                     onChange={(e) => onSelectUnitId(e.target.value)}
                     style={{ colorScheme: 'dark' }}
-                    className="w-full min-w-0 truncate bg-slate-900 text-sm font-medium text-white focus:outline-none pr-1 cursor-pointer"
+                    title={
+                      selectedUnitId === 'ALL'
+                        ? '全部授權單位（總覽）'
+                        : unitTree.find((i) => i.unit.id === selectedUnitId)?.fullPath ?? '選取單位'
+                    }
+                    className="w-full min-w-0 truncate bg-transparent text-xs sm:text-sm font-medium text-white focus:outline-none pr-1.5 cursor-pointer"
                   >
                     {units.length > 1 && (
                       <option value="ALL" className="bg-slate-900 text-white">
@@ -331,6 +338,13 @@ export function Layout({
                   </select>
                 </div>
               )}
+
+              {/* 桌面版（md+）頂部快捷篩選／展開收合插槽 */}
+              {headerActions && (
+                <div className="hidden md:flex items-center gap-2 shrink-0">
+                  {headerActions}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -342,7 +356,7 @@ export function Layout({
                   title="還原展示模式的預設範例資料"
                 >
                   <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                  <span className="hidden sm:inline">重置範例資料</span>
+                  <span className="hidden xl:inline">重置範例資料</span>
                 </button>
               )}
 
@@ -361,7 +375,7 @@ export function Layout({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, ShieldOff } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertCircle, AlertTriangle, ChevronsDownUp, ChevronsUpDown, ShieldOff } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginPage } from './components/LoginPage';
 import { PendingApproval } from './components/PendingApproval';
@@ -14,7 +14,14 @@ import { AdminUsersPanel } from './components/AdminUsersPanel';
 import { AdminUnitsPanel } from './components/AdminUnitsPanel';
 import { AuditLogPanel } from './components/AuditLogPanel';
 import { fetchDashboardBundle, resetDemoStore } from './lib/dataService';
-import { canManageUnits, canManageUsers, canViewModule } from './lib/format';
+import {
+  buildUnitTreeList,
+  calcPercent,
+  canManageUnits,
+  canManageUsers,
+  canViewModule,
+  getScopedUnits,
+} from './lib/format';
 import type { DashboardBundle, NavTab, UserProfile } from './types';
 
 function getFirstAllowedTab(profile: UserProfile): NavTab | null {
@@ -79,6 +86,42 @@ function AuthenticatedWorkspace() {
   });
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  // 綜合戰力總覽快捷控制（桌機頂部工具列與總表同步）
+  const [overviewAnomalyOnly, setOverviewAnomalyOnly] = useState(false);
+  const [overviewTreeCollapsed, setOverviewTreeCollapsed] = useState(false);
+
+  const overviewQuickMeta = useMemo(() => {
+    const scoped = getScopedUnits(bundle.units, selectedUnitId);
+    const tree = buildUnitTreeList(scoped);
+    const parentIds = new Set(scoped.map((u) => u.parent_id).filter(Boolean));
+    const hasCollapsible = tree.some((item) => item.depth >= 1 && parentIds.has(item.unit.id));
+
+    const pByUnit = new Map(bundle.personnel.map((p) => [p.unit_id, p]));
+    const eqAgg = new Map<string, { op: number; total: number }>();
+    for (const e of bundle.equipment) {
+      const cur = eqAgg.get(e.unit_id) ?? { op: 0, total: 0 };
+      cur.op += e.operational_count;
+      cur.total += e.total_count;
+      eqAgg.set(e.unit_id, cur);
+    }
+
+    let anomalyCount = 0;
+    for (const u of scoped) {
+      const p = pByUnit.get(u.id);
+      const hasCasualty = Boolean(
+        p &&
+          (p.minor_injury_count > 0 ||
+            p.severe_injury_count > 0 ||
+            p.deceased_count > 0 ||
+            p.missing_count > 0)
+      );
+      const eq = eqAgg.get(u.id);
+      const eqPct = eq ? calcPercent(eq.op, eq.total) : null;
+      const hasLowEq = eqPct !== null && eqPct < 90;
+      if (hasCasualty || hasLowEq) anomalyCount++;
+    }
+    return { anomalyCount, hasCollapsible };
+  }, [bundle.units, bundle.personnel, bundle.equipment, selectedUnitId]);
 
   const loadData = useCallback(async () => {
     if (!profile || !profile.is_active) return;
@@ -139,6 +182,61 @@ function AuthenticatedWorkspace() {
     void loadData();
   }
 
+  const overviewHeaderActions =
+    activeTab === 'overview' && isTabAllowed(profile, 'overview') ? (
+      <>
+        <button
+          type="button"
+          onClick={() => setOverviewAnomalyOnly((v) => !v)}
+          title="僅顯示有傷亡／失蹤或裝備妥善率低於 90% 的單位"
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition whitespace-nowrap ${
+            overviewAnomalyOnly
+              ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+              : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+          }`}
+        >
+          <AlertTriangle
+            className={`w-3.5 h-3.5 ${
+              overviewAnomalyOnly || overviewQuickMeta.anomalyCount > 0
+                ? 'text-amber-400'
+                : 'text-slate-500'
+            }`}
+          />
+          <span>僅顯示異常</span>
+          <span
+            className={`px-1.5 py-0.2 rounded-md text-[11px] font-semibold tabular-nums ${
+              overviewQuickMeta.anomalyCount > 0
+                ? 'bg-amber-500/20 text-amber-300'
+                : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            {overviewQuickMeta.anomalyCount}
+          </span>
+        </button>
+
+        {overviewQuickMeta.hasCollapsible && (
+          <button
+            type="button"
+            onClick={() => setOverviewTreeCollapsed((v) => !v)}
+            title={overviewTreeCollapsed ? '展開所有連／排級下屬單位' : '收合下屬子單位至旅／營級'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition whitespace-nowrap"
+          >
+            {overviewTreeCollapsed ? (
+              <>
+                <ChevronsUpDown className="w-3.5 h-3.5 text-sky-400" />
+                <span>展開全部階層</span>
+              </>
+            ) : (
+              <>
+                <ChevronsDownUp className="w-3.5 h-3.5 text-slate-400" />
+                <span>收合子單位</span>
+              </>
+            )}
+          </button>
+        )}
+      </>
+    ) : undefined;
+
   return (
     <Layout
       activeTab={activeTab}
@@ -149,6 +247,7 @@ function AuthenticatedWorkspace() {
       onRefresh={() => void loadData()}
       onResetDemo={isDemoMode ? handleResetDemo : undefined}
       refreshing={fetching}
+      headerActions={overviewHeaderActions}
     >
       {fetchError && (
         <div className="mb-5 flex items-center gap-2 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm">
@@ -173,6 +272,10 @@ function AuthenticatedWorkspace() {
               bundle={bundle}
               selectedUnitId={selectedUnitId}
               onNavigate={setActiveTab}
+              anomalyOnly={overviewAnomalyOnly}
+              onToggleAnomalyOnly={() => setOverviewAnomalyOnly((v) => !v)}
+              treeCollapsed={overviewTreeCollapsed}
+              onToggleTreeCollapsed={() => setOverviewTreeCollapsed((v) => !v)}
             />
           )}
 
