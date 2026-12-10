@@ -30,7 +30,7 @@ import {
   type UserProfile,
 } from '../types';
 
-const DEMO_STORE_KEY = 'unit_readiness_demo_store_v4';
+const DEMO_STORE_KEY = 'unit_readiness_demo_store_v5';
 
 export function loadDemoStore(): DemoStore {
   try {
@@ -667,6 +667,8 @@ export interface MarkStatusPayload {
   longitude: number | null;
   mgrs: string;
   notes: string;
+  photo_ref?: string;
+  photo_data_url?: string | null;
 }
 
 /**
@@ -720,6 +722,23 @@ export async function markRosterMemberStatus(
     });
     if (evtErr) {
       console.warn('寫入狀態歷程表失敗：', evtErr.message);
+    }
+
+    // 若標記為死亡且附帶存證照片，同步寫入自動立案之軍墓點交案件
+    if (payload.status === 'deceased' && (payload.photo_data_url || payload.photo_ref?.trim())) {
+      const photoRef = payload.photo_ref?.trim() || (payload.photo_data_url ? `FIELD-${Date.now().toString().slice(-6)}.jpg` : '');
+      const { error: photoErr } = await supabase
+        .from('mortuary_cases')
+        .update({
+          photo_recorded: true,
+          photo_ref: photoRef,
+          photo_data_url: payload.photo_data_url ?? null,
+          updated_by: actor.id,
+        })
+        .eq('roster_id', member.id);
+      if (photoErr) {
+        console.warn('同步寫入軍墓案件存證照片失敗：', photoErr.message);
+      }
     }
   } else {
     const store = loadDemoStore();
@@ -791,8 +810,11 @@ export async function markRosterMemberStatus(
         unidentified_code: '',
         dogtag_left_on_body: false,
         dogtag_attached_form: false,
-        photo_recorded: false,
-        photo_ref: '',
+        photo_recorded: Boolean(payload.photo_data_url || payload.photo_ref?.trim()),
+        photo_ref:
+          payload.photo_ref?.trim() ||
+          (payload.photo_data_url ? `FIELD-${Date.now().toString().slice(-6)}.jpg` : ''),
+        photo_data_url: payload.photo_data_url ?? null,
         body_condition: 'intact',
         body_condition_notes: '',
         medic_confirmed: false,
@@ -912,6 +934,7 @@ export async function updateUserPermissions(
         can_edit_roster: target.can_edit_roster,
         can_view_mortuary: Boolean(target.can_view_mortuary),
         can_edit_mortuary: Boolean(target.can_edit_mortuary),
+        is_civil_carrier: Boolean(target.is_civil_carrier),
         can_manage_units: target.can_manage_units,
         can_manage_users: target.can_manage_users,
       })

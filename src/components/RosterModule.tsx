@@ -19,6 +19,8 @@ import {
   ChevronLeft,
   ChevronRight,
   FileCheck2,
+  Camera,
+  ImagePlus,
 } from 'lucide-react';
 import {
   createRosterMember,
@@ -32,6 +34,7 @@ import {
   buildGoogleMapsUrl,
   buildUnitTreeList,
   canEditModule,
+  compressImageToDataUrl,
   formatDateTime,
   formatPercent,
   getPersonnelStateMeta,
@@ -87,6 +90,8 @@ export function RosterModule({
   const [markLng, setMarkLng] = useState('');
   const [markMgrs, setMarkMgrs] = useState('');
   const [markNotes, setMarkNotes] = useState('');
+  const [markPhotoRef, setMarkPhotoRef] = useState('');
+  const [markPhotoDataUrl, setMarkPhotoDataUrl] = useState<string | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
 
   // 新增／編輯名冊個資彈窗
@@ -294,6 +299,25 @@ export function RosterModule({
     setMarkLng(member.longitude !== null ? String(member.longitude) : '');
     setMarkMgrs(member.mgrs || '');
     setMarkNotes(member.status_notes || '');
+    setMarkPhotoRef('');
+    setMarkPhotoDataUrl(null);
+  }
+
+  async function handleMarkPhotoFile(file: File | null | undefined) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setMarkPhotoDataUrl(dataUrl);
+      if (!markPhotoRef.trim()) {
+        const cleanName = file.name || `FIELD-${Date.now().toString().slice(-6)}.jpg`;
+        setMarkPhotoRef(cleanName);
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '處理照片失敗',
+      });
+    }
   }
 
   function handleFillCurrentGps() {
@@ -344,6 +368,8 @@ export function RosterModule({
         longitude: parsedLng,
         mgrs: markMgrs,
         notes: markNotes,
+        photo_ref: markStatus === 'deceased' ? markPhotoRef : undefined,
+        photo_data_url: markStatus === 'deceased' ? markPhotoDataUrl : undefined,
       });
       await onChanged();
       const label = getPersonnelStateMeta(markStatus).label;
@@ -1357,6 +1383,81 @@ export function RosterModule({
                   </div>
                 </div>
               </div>
+
+              {/* 死亡狀態專屬：前線即時拍照／上傳遺體存證照片 */}
+              {markStatus === 'deceased' && (
+                <div className="bg-rose-950/25 border border-rose-500/35 rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-rose-200 flex items-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5 text-rose-400" />
+                        前線遺體／現場拍照存證（同步至旅級軍墓點交表）
+                      </div>
+                      <div className="text-[11px] text-rose-200/70 mt-0.5">
+                        支援手機即時拍照或相簿上傳，系統將自動壓縮並同步顯示於旅指揮所軍墓模組
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer transition">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>即時拍照</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={(e) => {
+                          void handleMarkPhotoFile(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium cursor-pointer transition">
+                      <ImagePlus className="w-3.5 h-3.5 text-sky-400" />
+                      <span>相簿上傳</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          void handleMarkPhotoFile(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={markPhotoRef}
+                      onChange={(e) => setMarkPhotoRef(e.target.value)}
+                      placeholder="照片編號（例：IMG-0825.jpg）"
+                      className="flex-1 min-w-[140px] rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-rose-500"
+                    />
+                  </div>
+                  {markPhotoDataUrl && (
+                    <div className="flex items-start gap-3 pt-1">
+                      <img
+                        src={markPhotoDataUrl}
+                        alt="現場存證預覽"
+                        className="w-28 h-20 object-cover rounded-lg border border-rose-500/40 bg-slate-950"
+                      />
+                      <div className="flex-1 text-[11px] text-slate-300 space-y-1">
+                        <div className="text-emerald-300 font-medium">已附加存證照片，送出後自動帶入三段式點交表</div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMarkPhotoDataUrl(null);
+                            setMarkPhotoRef('');
+                          }}
+                          className="text-rose-300 hover:text-rose-200 underline"
+                        >
+                          移除此照片
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 附記 */}
               <div>

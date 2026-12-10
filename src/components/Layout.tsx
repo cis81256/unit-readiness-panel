@@ -48,13 +48,14 @@ export function Layout({
   const { profile, signOut, isDemoMode } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const showManning = canViewModule(profile, 'manning');
-  const showPersonnel = canViewModule(profile, 'personnel');
-  const showEquipment = canViewModule(profile, 'equipment');
-  const showRoster = canViewModule(profile, 'roster');
+  const isCivilCarrier = Boolean(profile?.is_civil_carrier);
+  const showManning = !isCivilCarrier && canViewModule(profile, 'manning');
+  const showPersonnel = !isCivilCarrier && canViewModule(profile, 'personnel');
+  const showEquipment = !isCivilCarrier && canViewModule(profile, 'equipment');
+  const showRoster = !isCivilCarrier && canViewModule(profile, 'roster');
   const showMortuary = canViewModule(profile, 'mortuary');
-  const showUsersAdmin = canManageUsers(profile);
-  const showUnitsAdmin = canManageUnits(profile);
+  const showUsersAdmin = !isCivilCarrier && canManageUsers(profile);
+  const showUnitsAdmin = !isCivilCarrier && canManageUnits(profile);
 
   const unitTree = useMemo(() => buildUnitTreeList(units), [units]);
 
@@ -77,7 +78,7 @@ export function Layout({
       id: 'overview',
       label: '綜合戰力總覽',
       icon: <LayoutDashboard className="w-4 h-4" />,
-      visible: showManning || showPersonnel || showEquipment || showRoster || showMortuary,
+      visible: !isCivilCarrier && (showManning || showPersonnel || showEquipment || showRoster || showMortuary),
     },
     {
       id: 'roster',
@@ -87,7 +88,7 @@ export function Layout({
     },
     {
       id: 'mortuary',
-      label: '軍墓勤務管制',
+      label: isCivilCarrier ? '冷鏈承運與點交簽收' : '軍墓勤務管制',
       icon: <FileCheck2 className="w-4 h-4" />,
       visible: showMortuary,
     },
@@ -239,7 +240,11 @@ export function Layout({
                   : 'bg-slate-800 text-slate-300 border-slate-700'
               }`}
             >
-              {profile?.role === 'admin' ? '管理員' : '一般權限'}
+              {profile?.role === 'admin'
+                ? '管理員'
+                : isCivilCarrier
+                  ? '民間承運'
+                  : '一般權限'}
             </span>
           </div>
           {profile?.title && (
@@ -261,12 +266,13 @@ export function Layout({
   );
 
   const showUnitSelector =
-    activeTab === 'overview' ||
-    activeTab === 'roster' ||
-    activeTab === 'mortuary' ||
-    activeTab === 'manning' ||
-    activeTab === 'personnel' ||
-    activeTab === 'equipment';
+    !isCivilCarrier &&
+    (activeTab === 'overview' ||
+      activeTab === 'roster' ||
+      activeTab === 'mortuary' ||
+      activeTab === 'manning' ||
+      activeTab === 'personnel' ||
+      activeTab === 'equipment');
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex">

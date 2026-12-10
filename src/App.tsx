@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, ChevronsDownUp, ChevronsUpDown, ShieldOff } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  BellRing,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  FileCheck2,
+  ShieldOff,
+  X,
+} from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginPage } from './components/LoginPage';
 import { PendingApproval } from './components/PendingApproval';
@@ -14,17 +23,23 @@ import { AdminUsersPanel } from './components/AdminUsersPanel';
 import { AdminUnitsPanel } from './components/AdminUnitsPanel';
 import { AuditLogPanel } from './components/AuditLogPanel';
 import { fetchDashboardBundle, resetDemoStore } from './lib/dataService';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   buildUnitTreeList,
   calcPercent,
   canManageUnits,
   canManageUsers,
   canViewModule,
+  formatDateTime,
   getScopedUnits,
+  getUnitFullPath,
 } from './lib/format';
-import type { DashboardBundle, NavTab, UserProfile } from './types';
+import type { DashboardBundle, MortuaryCase, NavTab, UserProfile } from './types';
 
 function getFirstAllowedTab(profile: UserProfile): NavTab | null {
+  if (profile.is_civil_carrier) {
+    return canViewModule(profile, 'mortuary') ? 'mortuary' : null;
+  }
   if (
     canViewModule(profile, 'manning') ||
     canViewModule(profile, 'personnel') ||
@@ -40,6 +55,9 @@ function getFirstAllowedTab(profile: UserProfile): NavTab | null {
 }
 
 function isTabAllowed(profile: UserProfile, tab: NavTab): boolean {
+  if (profile.is_civil_carrier) {
+    return tab === 'mortuary' && canViewModule(profile, 'mortuary');
+  }
   switch (tab) {
     case 'overview':
       return (
@@ -89,6 +107,10 @@ function AuthenticatedWorkspace() {
   // 綜合戰力總覽快捷控制（桌機頂部工具列與總表同步）
   const [overviewAnomalyOnly, setOverviewAnomalyOnly] = useState(false);
   const [overviewTreeCollapsed, setOverviewTreeCollapsed] = useState(false);
+  // 旅指揮所即時陣亡立案警示通知（偵測新增之 mortuaryCases）
+  const [newDeathAlerts, setNewDeathAlerts] = useState<MortuaryCase[]>([]);
+  const seenMortuaryIdsRef = useRef<Set<string> | null>(null);
+  const seenProfileIdRef = useRef<string | null>(null);
 
   const overviewQuickMeta = useMemo(() => {
     const scoped = getScopedUnits(bundle.units, selectedUnitId);
@@ -123,13 +145,32 @@ function AuthenticatedWorkspace() {
     return { anomalyCount, hasCollapsible };
   }, [bundle.units, bundle.personnel, bundle.equipment, selectedUnitId]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (opts?: { silent?: boolean }) => {
     if (!profile || !profile.is_active) return;
-    setFetching(true);
+    if (!opts?.silent) setFetching(true);
     setFetchError(null);
     try {
       const data = await fetchDashboardBundle(profile);
       setBundle(data);
+
+      // 偵測新增之陣亡軍墓立案並觸發指揮所即時警示橫幅
+      if (seenProfileIdRef.current !== profile.id) {
+        seenProfileIdRef.current = profile.id;
+        seenMortuaryIdsRef.current = new Set(data.mortuaryCases.map((c) => c.id));
+        setNewDeathAlerts([]);
+      } else if (seenMortuaryIdsRef.current) {
+        const fresh = data.mortuaryCases.filter((c) => !seenMortuaryIdsRef.current!.has(c.id));
+        if (fresh.length > 0) {
+          fresh.forEach((c) => seenMortuaryIdsRef.current!.add(c.id));
+          if (!profile.is_civil_carrier && canViewModule(profile, 'mortuary')) {
+            setNewDeathAlerts((prev) => {
+              const existingIds = new Set(prev.map((p) => p.id));
+              return [...fresh.filter((f) => !existingIds.has(f.id)), ...prev].slice(0, 5);
+            });
+          }
+        }
+      }
+
       setSelectedUnitId((prev) => {
         if (data.units.length === 0) return 'ALL';
         if (data.units.length === 1) return data.units[0].id;
@@ -137,9 +178,11 @@ function AuthenticatedWorkspace() {
         return data.units.some((u) => u.id === prev) ? prev : 'ALL';
       });
     } catch (err) {
-      setFetchError(err instanceof Error ? err.message : '載入資料失敗');
+      if (!opts?.silent) {
+        setFetchError(err instanceof Error ? err.message : '載入資料失敗');
+      }
     } finally {
-      setFetching(false);
+      if (!opts?.silent) setFetching(false);
     }
   }, [profile]);
 
@@ -151,6 +194,42 @@ function AuthenticatedWorkspace() {
     }
     void loadData();
   }, [profile, activeTab, loadData]);
+
+  // 指揮所自動輪詢（每 8 秒靜默同步）＋ Supabase Realtime 訂閱軍墓立案變動
+  useEffect(() => {
+    if (!profile || !profile.is_active) return;
+    const timer = window.setInterval(() => {
+      void loadData({ silent: true });
+    }, 8000);
+
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    if (isSupabaseConfigured && supabase) {
+      channel = supabase
+        .channel(`mortuary-live-${profile.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'mortuary_cases' },
+          () => {
+            void loadData({ silent: true });
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'personnel_roster' },
+          () => {
+            void loadData({ silent: true });
+          }
+        )
+        .subscribe();
+    }
+
+    return () => {
+      window.clearInterval(timer);
+      if (channel && supabase) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [profile, loadData]);
 
   if (loading) {
     return (
@@ -253,6 +332,70 @@ function AuthenticatedWorkspace() {
         <div className="mb-5 flex items-center gap-2 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm">
           <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           <span>{fetchError}</span>
+        </div>
+      )}
+
+      {/* 旅指揮所即時陣亡通報警示橫幅 */}
+      {newDeathAlerts.length > 0 && (
+        <div className="mb-5 rounded-2xl border border-rose-500/60 bg-gradient-to-r from-rose-950/90 via-rose-900/40 to-slate-900 p-4 shadow-lg shadow-rose-950/40 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-rose-200 font-bold text-sm">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-rose-500/25 border border-rose-500/50 text-rose-300 animate-pulse">
+                <BellRing className="w-4 h-4" />
+              </span>
+              <span>緊急通報：前線新增陣亡人員並自動立案（{newDeathAlerts.length} 筆）</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNewDeathAlerts([])}
+              className="p-1 rounded-lg text-rose-300/70 hover:text-white hover:bg-rose-900/50 transition"
+              title="關閉通知"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="space-y-2">
+            {newDeathAlerts.map((alertCase) => (
+              <div
+                key={alertCase.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-950/75 border border-rose-500/30 rounded-xl px-3.5 py-2.5 text-xs"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/40">
+                      {alertCase.case_no}
+                    </span>
+                    <span className="font-bold text-white text-sm">
+                      {alertCase.rank} {alertCase.person_name}
+                    </span>
+                    <span className="text-slate-300">
+                      {getUnitFullPath(bundle.units, alertCase.unit_id)}
+                    </span>
+                    {alertCase.photo_data_url && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px]">
+                        含現場存證照片
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-slate-400">
+                    時間：{formatDateTime(alertCase.death_time)} · 地點：{alertCase.death_location || '待補充'}
+                    {alertCase.death_mgrs ? `（${alertCase.death_mgrs}）` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('mortuary');
+                    setNewDeathAlerts((prev) => prev.filter((x) => x.id !== alertCase.id));
+                  }}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold transition"
+                >
+                  <FileCheck2 className="w-3.5 h-3.5" />
+                  立即進入軍墓管制處置
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

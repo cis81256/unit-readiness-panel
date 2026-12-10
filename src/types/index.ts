@@ -152,6 +152,7 @@ export interface UserProfile {
   can_edit_roster: boolean;
   can_view_mortuary?: boolean;
   can_edit_mortuary?: boolean;
+  is_civil_carrier?: boolean;
   can_manage_units: boolean;
   can_manage_users: boolean;
   created_at: string;
@@ -388,6 +389,7 @@ export interface MortuaryCase {
   dogtag_attached_form: boolean;
   photo_recorded: boolean;
   photo_ref: string;
+  photo_data_url?: string | null;
   body_condition: 'intact' | 'partial';
   body_condition_notes: string;
   medic_confirmed: boolean;

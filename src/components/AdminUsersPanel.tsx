@@ -51,15 +51,37 @@ export function AdminUsersPanel({
     void loadUsers();
   }, [loadUsers]);
 
-  function applyPreset(preset: 'readonly' | 's1' | 's4' | 'admin') {
+  function applyPreset(preset: 'readonly' | 's1' | 's4' | 'carrier' | 'admin') {
     setEditing((prev) => {
       if (!prev) return prev;
+      if (preset === 'carrier') {
+        return {
+          ...prev,
+          role: 'member',
+          is_active: true,
+          all_units: true,
+          can_view_manning: false,
+          can_edit_manning: false,
+          can_view_personnel: false,
+          can_edit_personnel: false,
+          can_view_equipment: false,
+          can_edit_equipment: false,
+          can_view_roster: false,
+          can_edit_roster: false,
+          can_view_mortuary: true,
+          can_edit_mortuary: true,
+          is_civil_carrier: true,
+          can_manage_units: false,
+          can_manage_users: false,
+        };
+      }
       if (preset === 'admin') {
         return {
           ...prev,
           role: 'admin',
           is_active: true,
           all_units: true,
+          is_civil_carrier: false,
           can_view_manning: true,
           can_edit_manning: true,
           can_view_personnel: true,
@@ -347,6 +369,7 @@ export function AdminUsersPanel({
                               can_edit_roster: Boolean(u.can_edit_roster),
                               can_view_mortuary: Boolean(u.can_view_mortuary),
                               can_edit_mortuary: Boolean(u.can_edit_mortuary),
+                              is_civil_carrier: Boolean(u.is_civil_carrier),
                               allowed_unit_ids: [...u.allowed_unit_ids],
                             });
                           }}
@@ -438,6 +461,40 @@ export function AdminUsersPanel({
                     <option value="admin">系統管理員（擁有全部單位與後台權限）</option>
                   </select>
                 </div>
+
+                <label className="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-slate-800/80 cursor-pointer">
+                  <div>
+                    <div className="text-sm font-medium text-sky-300">民間冷鏈承運商隔離模式（精簡視圖）</div>
+                    <div className="text-xs text-slate-400">
+                      啟用後僅顯示「交接點位置、點交單號與承運簽收欄」，強制隔離部隊編制、戰力與兵籍個資
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editing.is_civil_carrier)}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        is_civil_carrier: e.target.checked,
+                        ...(e.target.checked
+                          ? {
+                              can_view_mortuary: true,
+                              can_edit_mortuary: true,
+                              can_view_manning: false,
+                              can_edit_manning: false,
+                              can_view_personnel: false,
+                              can_edit_personnel: false,
+                              can_view_equipment: false,
+                              can_edit_equipment: false,
+                              can_view_roster: false,
+                              can_edit_roster: false,
+                            }
+                          : {}),
+                      })
+                    }
+                    className="w-5 h-5 accent-sky-500 rounded"
+                  />
+                </label>
               </div>
 
               {/* 快速權限範本 */}
@@ -464,6 +521,13 @@ export function AdminUsersPanel({
                     className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
                   >
                     裝備承辦（僅主戰裝備）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPreset('carrier')}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40"
+                  >
+                    冷鏈承運商（軍民隔離視圖）
                   </button>
                   <button
                     type="button"

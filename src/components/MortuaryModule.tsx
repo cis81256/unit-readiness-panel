@@ -18,6 +18,11 @@ import {
   ClipboardCheck,
   HeartHandshake,
   Ban,
+  Camera,
+  ImagePlus,
+  Lock,
+  Navigation,
+  Eye,
 } from 'lucide-react';
 import {
   saveMortuaryCase,
@@ -29,6 +34,7 @@ import {
   buildGoogleMapsUrl,
   buildMortuaryCaseCotXml,
   canEditModule,
+  compressImageToDataUrl,
   formatDateTime,
   getElapsedHours,
   getFacilityTierMeta,
@@ -163,7 +169,7 @@ function printAnnex2Sheet(c: MortuaryCase, unitFullPath: string) {
     <tr>
       <td class="lbl">陣亡時間／座標</td>
       <td colspan="3">時間：${escapeHtml(formatDateTime(c.death_time))}<br/>地點／座標：${escapeHtml(c.death_location)}（${escapeHtml(coords)}）</td>
-      <td colspan="2">${chk(c.photo_recorded)} 已拍照存證（面容／名牌／座標）<br/>照片編號：${escapeHtml(c.photo_ref || '—')}</td>
+      <td colspan="2">${chk(c.photo_recorded)} 已拍照存證（面容／名牌／座標）<br/>照片編號：${escapeHtml(c.photo_ref || '—')}${c.photo_data_url ? `<div style="margin-top:4px;"><img src="${c.photo_data_url}" alt="現場存證照片" style="max-height:66px;max-width:120px;border:1px solid #333;object-fit:cover;" /></div>` : ''}</td>
     </tr>
     <tr>
       <td class="lbl">遺體狀態／判定</td>
@@ -246,6 +252,8 @@ export function MortuaryModule({
   const [subTab, setSubTab] = useState<MortuarySubTab>('cases');
   const [axisFilter, setAxisFilter] = useState<string>('ALL');
   const [editingCase, setEditingCase] = useState<MortuaryCase | null>(null);
+  const [carrierSignCase, setCarrierSignCase] = useState<MortuaryCase | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{ title: string; url: string; ref: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -415,6 +423,361 @@ export function MortuaryModule({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleCasePhotoUpload(file: File | null | undefined) {
+    if (!file || !editingCase) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      const nextRef =
+        editingCase.photo_ref.trim() || file.name || `FIELD-${Date.now().toString().slice(-6)}.jpg`;
+      setEditingCase({
+        ...editingCase,
+        photo_recorded: true,
+        photo_ref: nextRef,
+        photo_data_url: dataUrl,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '照片處理失敗',
+      });
+    }
+  }
+
+  async function handleCarrierSignSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!carrierSignCase) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const unitPath = getUnitFullPath(bundle.units, carrierSignCase.unit_id);
+      const now = new Date().toISOString();
+      const updated: MortuaryCase = {
+        ...carrierSignCase,
+        carrier_signed_at: carrierSignCase.carrier_signed_at || now,
+        stage:
+          carrierSignCase.stage === 'handover_point' || carrierSignCase.stage === 'frontline'
+            ? 'in_transit'
+            : carrierSignCase.stage,
+      };
+      await saveMortuaryCase(profile, unitPath, updated);
+      await onChanged();
+      setFeedback({
+        type: 'ok',
+        text: `已完成單號 ${updated.case_no} 冷鏈承運簽收，狀態已同步為「冷鏈後送運送中」`,
+      });
+      setCarrierSignCase(null);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '簽收儲存失敗',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // =========================================================================
+  // 民間冷鏈承運商專屬精簡視圖（軍民資訊隔離模式）
+  // 僅顯示交接點座標／導航、點交單號、目的地、封袋核對與承運簽收欄
+  // =========================================================================
+  if (profile.is_civil_carrier) {
+    const carrierCases = scopedCases.filter((c) =>
+      ['frontline', 'handover_point', 'in_transit', 'civil_received'].includes(c.stage)
+    );
+    return (
+      <div className="space-y-4 sm:space-y-5 max-w-3xl mx-auto">
+        <div className="rounded-2xl border border-sky-500/40 bg-gradient-to-br from-sky-950/50 via-slate-900 to-slate-900 p-4 sm:p-5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+              <Truck className="w-5 h-5 text-sky-400 shrink-0" />
+              冷鏈承運任務與點交簽收
+            </h1>
+            <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/35 font-semibold">
+              <Lock className="w-3 h-3" />
+              軍民資訊隔離視圖
+            </span>
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            本帳號僅授權檢視<strong>交接點位置、點交單號、溫控條件與承運簽收欄</strong>；部隊建制、作戰部署與兵籍個資已依資安規範自動隱藏。
+          </p>
+        </div>
+
+        {feedback && (
+          <div
+            className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-xs sm:text-sm ${
+              feedback.type === 'ok'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+            }`}
+          >
+            {feedback.type === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
+        {carrierCases.length === 0 ? (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-400">
+            目前無指派中之冷鏈後送任務，請待綜合協調組通知後重新整理。
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {carrierCases.map((c) => {
+              const stageMeta = getMortuaryStageMeta(c.stage);
+              const hp = bundle.mortuaryHandoverPoints.find((h) => h.id === c.handover_point_id);
+              const navUrl = buildGoogleMapsUrl(
+                hp?.latitude ?? c.death_lat,
+                hp?.longitude ?? c.death_lng,
+                c.handover_point_label || c.death_location
+              );
+              const signed = Boolean(c.carrier_signed_at);
+
+              return (
+                <div
+                  key={c.id}
+                  className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-slate-800 text-sky-300 border border-slate-700 font-semibold">
+                        點交單號：{c.case_no}
+                      </span>
+                      {signed && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                          ✓ 司機已簽收
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-1 rounded-lg border ${stageMeta.badgeClass}`}
+                    >
+                      {stageMeta.shortLabel}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-1">
+                      <div className="text-[11px] text-slate-400">軍民交接點位置</div>
+                      <div className="font-semibold text-white">
+                        {c.handover_point_label || '待旅指揮所指定交接點'}
+                      </div>
+                      {(hp?.mgrs || c.death_mgrs) && (
+                        <div className="text-[11px] font-mono text-slate-400">
+                          座標：{hp?.mgrs || c.death_mgrs}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-1">
+                      <div className="text-[11px] text-slate-400">後送目的地（甲類／乙-1類）</div>
+                      <div className="font-semibold text-emerald-300">
+                        {c.destination_facility_name || '待綜合協調組指派'}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        外部／遺物封袋編號核對：
+                        <span className="font-mono text-white ml-1">
+                          {c.belongings_bag_no || '現場核對'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 bg-slate-950/50 border border-slate-800/80 rounded-xl px-3 py-2">
+                    <span>車牌：<strong className="font-mono text-white">{c.carrier_plate || '未填'}</strong></span>
+                    <span>·</span>
+                    <span>車廂溫度：<strong className="text-sky-300">{c.cabin_temp_c !== null ? `${c.cabin_temp_c}°C` : '未測'}</strong></span>
+                    <span>·</span>
+                    <span className={c.generator_ok ? 'text-emerald-400' : 'text-slate-500'}>
+                      {chk(c.generator_ok)} 獨立發電
+                    </span>
+                    <span className={c.no_food_med_mixing ? 'text-emerald-400' : 'text-slate-500'}>
+                      {chk(c.no_food_med_mixing)} 未混裝
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeedback(null);
+                          setCarrierSignCase({
+                            ...c,
+                            carrier_driver: c.carrier_driver || profile.display_name || '',
+                            carrier_signer_name: c.carrier_signer_name || profile.display_name || '',
+                            carrier_unit_name: c.carrier_unit_name || profile.title || '民間物動冷鏈車隊',
+                            cabin_temp_c: c.cabin_temp_c ?? -18,
+                            generator_ok: c.generator_ok || true,
+                            no_food_med_mixing: c.no_food_med_mixing || true,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition"
+                      >
+                        <ClipboardCheck className="w-4 h-4" />
+                        {signed ? '更新溫控／簽收資訊' : '到場確認與承運簽收'}
+                      </button>
+                    )}
+
+                    {navUrl && (
+                      <a
+                        href={navUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-semibold transition"
+                      >
+                        <Navigation className="w-3.5 h-3.5" />
+                        Google Maps 導航至交接點
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 司機專屬精簡簽收彈窗 */}
+        {carrierSignCase && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
+            <form
+              onSubmit={handleCarrierSignSubmit}
+              className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-white">冷鏈承運到場簽收</h2>
+                  <div className="text-xs text-slate-400 font-mono mt-0.5">
+                    點交單號：{carrierSignCase.case_no}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCarrierSignCase(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-300 mb-1">承運冷凍車牌 *</label>
+                    <input
+                      type="text"
+                      required
+                      value={carrierSignCase.carrier_plate}
+                      onChange={(e) =>
+                        setCarrierSignCase({ ...carrierSignCase, carrier_plate: e.target.value })
+                      }
+                      placeholder="例：KLC-8821"
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 mb-1">上車車廂溫度 (°C) *</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      required
+                      value={carrierSignCase.cabin_temp_c ?? ''}
+                      onChange={(e) =>
+                        setCarrierSignCase({
+                          ...carrierSignCase,
+                          cabin_temp_c: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="-18"
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 mb-1">駕駛／簽收人姓名 *</label>
+                    <input
+                      type="text"
+                      required
+                      value={carrierSignCase.carrier_signer_name}
+                      onChange={(e) =>
+                        setCarrierSignCase({
+                          ...carrierSignCase,
+                          carrier_driver: e.target.value,
+                          carrier_signer_name: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 mb-1">駕駛聯絡電話</label>
+                    <input
+                      type="text"
+                      value={carrierSignCase.carrier_phone}
+                      onChange={(e) =>
+                        setCarrierSignCase({ ...carrierSignCase, carrier_phone: e.target.value })
+                      }
+                      placeholder="0912-345-678"
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                  <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={carrierSignCase.generator_ok}
+                      onChange={(e) =>
+                        setCarrierSignCase({ ...carrierSignCase, generator_ok: e.target.checked })
+                      }
+                      className="accent-sky-500"
+                    />
+                    <span>獨立發電機／冷凍機組運作正常</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={carrierSignCase.no_food_med_mixing}
+                      onChange={(e) =>
+                        setCarrierSignCase({
+                          ...carrierSignCase,
+                          no_food_med_mixing: e.target.checked,
+                        })
+                      }
+                      className="accent-sky-500"
+                    />
+                    <span>確認車廂未與糧水衛材混裝，外部編號已核對無誤</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-950/80 border-t border-slate-800 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setCarrierSignCase(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {busy ? '簽收同步中...' : '確認簽收並啟運後送'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -825,6 +1188,41 @@ export function MortuaryModule({
                   {c.notes && (
                     <div className="text-[11px] sm:text-xs text-amber-200/85 bg-amber-500/5 border border-amber-500/20 rounded-xl px-2.5 sm:px-3 py-1.5 sm:py-2 leading-snug">
                       處置備註：{c.notes}
+                    </div>
+                  )}
+
+                  {c.photo_data_url && (
+                    <div className="flex items-center gap-3 bg-slate-950/70 border border-slate-800 rounded-xl p-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewPhoto({
+                            title: `${c.case_no} · ${c.rank} ${c.person_name}`,
+                            url: c.photo_data_url!,
+                            ref: c.photo_ref || '現場存證照片',
+                          })
+                        }
+                        className="shrink-0 group relative rounded-lg overflow-hidden border border-slate-700"
+                        title="點擊放大檢視照片"
+                      >
+                        <img
+                          src={c.photo_data_url}
+                          alt="前線存證照片"
+                          className="w-20 h-14 object-cover group-hover:opacity-85 transition"
+                        />
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 group-hover:opacity-100 transition">
+                          <Eye className="w-4 h-4 text-white" />
+                        </span>
+                      </button>
+                      <div className="min-w-0 text-xs">
+                        <div className="text-emerald-300 font-semibold flex items-center gap-1">
+                          <Camera className="w-3.5 h-3.5" />
+                          已上傳前線存證照片
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5">
+                          編號：{c.photo_ref || '—'}
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -1327,6 +1725,68 @@ export function MortuaryModule({
                     />
                   </div>
                 </div>
+
+                {/* 即時拍照／上傳遺體現場存證照片 */}
+                <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer transition">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>手機即時拍照</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={(e) => {
+                          void handleCasePhotoUpload(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium cursor-pointer transition">
+                      <ImagePlus className="w-3.5 h-3.5 text-sky-400" />
+                      <span>從相簿／電腦上傳照片</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          void handleCasePhotoUpload(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      上傳後自動勾選「已拍照存證」，並同步顯示於案件卡片與 A4 列印表單
+                    </span>
+                  </div>
+
+                  {editingCase.photo_data_url && (
+                    <div className="flex items-start gap-3 bg-slate-900/90 border border-slate-800 rounded-xl p-2.5">
+                      <img
+                        src={editingCase.photo_data_url}
+                        alt="遺體存證預覽"
+                        className="w-32 h-24 object-cover rounded-lg border border-slate-700 bg-slate-950"
+                      />
+                      <div className="space-y-1 text-[11px]">
+                        <div className="text-emerald-300 font-semibold">照片已附掛於本點交表</div>
+                        <div className="text-slate-400 font-mono">{editingCase.photo_ref || '未命名'}</div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingCase({
+                              ...editingCase,
+                              photo_data_url: null,
+                            })
+                          }
+                          className="text-rose-300 hover:text-rose-200 underline"
+                        >
+                          移除照片
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* 例外：緊急臨時埋葬核定欄（僅於 temp_burial 時顯示） */}
@@ -1759,6 +2219,40 @@ export function MortuaryModule({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* 存證照片放大檢視燈箱 */}
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div
+            className="max-w-3xl w-full bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <div className="text-sm font-bold text-white">{previewPhoto.title}</div>
+                <div className="text-xs text-slate-400 font-mono">{previewPhoto.ref}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-950 flex items-center justify-center">
+              <img
+                src={previewPhoto.url}
+                alt={previewPhoto.title}
+                className="max-h-[75vh] w-auto rounded-lg object-contain"
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>
