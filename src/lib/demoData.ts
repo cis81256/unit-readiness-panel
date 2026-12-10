@@ -1,6 +1,7 @@
 import {
   EQUIPMENT_CATEGORIES,
   type AuditLog,
+  type DailyCombatReport,
   type DemoAccountPreset,
   type EquipmentStatus,
   type MortuaryCase,
@@ -10,6 +11,7 @@ import {
   type MortuaryHandoverPoint,
   type PersonnelStatus,
   type PersonnelStatusEvent,
+  type ReplacementRequest,
   type RosterMember,
   type Unit,
   type UnitLevel,
@@ -29,6 +31,8 @@ export interface DemoStore {
   mortuaryColdChain: MortuaryColdChainAsset[];
   mortuaryHandoverPoints: MortuaryHandoverPoint[];
   mortuaryContacts: MortuaryContact[];
+  dailyCombatReports: DailyCombatReport[];
+  replacementRequests: ReplacementRequest[];
   users: UserProfile[];
   auditLogs: AuditLog[];
 }
@@ -1359,6 +1363,8 @@ export function createInitialDemoStore(): DemoStore {
     mortuaryColdChain,
     mortuaryHandoverPoints,
     mortuaryContacts,
+    dailyCombatReports: [],
+    replacementRequests: [],
     users: DEMO_ACCOUNT_PRESETS.map((p) => ({ ...p.profile })),
     auditLogs,
   };

@@ -44,8 +44,10 @@ import {
 import {
   BLOOD_TYPES,
   COMMON_RANKS,
+  LOSS_CATEGORIES,
   PERSONNEL_STATES,
   type DashboardBundle,
+  type LossCategory,
   type PersonnelState,
   type RosterMember,
   type UserProfile,
@@ -90,6 +92,8 @@ export function RosterModule({
   const [markLng, setMarkLng] = useState('');
   const [markMgrs, setMarkMgrs] = useState('');
   const [markNotes, setMarkNotes] = useState('');
+  const [markLossCategory, setMarkLossCategory] = useState<LossCategory>('combat');
+  const [markIsKeyPersonnel, setMarkIsKeyPersonnel] = useState(false);
   const [markPhotoRef, setMarkPhotoRef] = useState('');
   const [markPhotoDataUrl, setMarkPhotoDataUrl] = useState<string | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
@@ -181,6 +185,7 @@ export function RosterModule({
       severe_injury: 0,
       deceased: 0,
       missing: 0,
+      captured: 0,
     };
     for (const m of scopedRoster) {
       counts[m.status] = (counts[m.status] ?? 0) + 1;
@@ -299,6 +304,8 @@ export function RosterModule({
     setMarkLng(member.longitude !== null ? String(member.longitude) : '');
     setMarkMgrs(member.mgrs || '');
     setMarkNotes(member.status_notes || '');
+    setMarkLossCategory(member.loss_category || 'combat');
+    setMarkIsKeyPersonnel(Boolean(member.is_key_personnel));
     setMarkPhotoRef('');
     setMarkPhotoDataUrl(null);
   }
@@ -368,6 +375,8 @@ export function RosterModule({
         longitude: parsedLng,
         mgrs: markMgrs,
         notes: markNotes,
+        loss_category: markStatus !== 'alive' ? markLossCategory : undefined,
+        is_key_personnel: markStatus !== 'alive' ? markIsKeyPersonnel : false,
         photo_ref: markStatus === 'deceased' ? markPhotoRef : undefined,
         photo_data_url: markStatus === 'deceased' ? markPhotoDataUrl : undefined,
       });
@@ -1383,6 +1392,43 @@ export function RosterModule({
                   </div>
                 </div>
               </div>
+
+              {/* 非存活狀態：損耗類別與重要人員傷亡註記（連動戰鬥人員日報表） */}
+              {markStatus !== 'alive' && (
+                <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+                  <div className="text-xs font-semibold text-sky-300">
+                    戰時損耗分類（依《陸軍人事教範》自動計入戰鬥人員日報表）
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {LOSS_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        onClick={() => setMarkLossCategory(cat.key)}
+                        className={`text-left px-3 py-2 rounded-xl border text-xs transition ${
+                          markLossCategory === cat.key
+                            ? 'bg-sky-600/20 border-sky-500 text-sky-200 font-semibold'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <div>{cat.label}</div>
+                        <div className="text-[10px] text-slate-400 font-normal mt-0.5 line-clamp-1">
+                          {cat.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-amber-200 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={markIsKeyPersonnel}
+                      onChange={(e) => setMarkIsKeyPersonnel(e.target.checked)}
+                      className="accent-amber-500"
+                    />
+                    <span>列為「重要人員傷亡」（主官／副主官／幕僚／關鍵專長，單獨列記於戰鬥人員日報表）</span>
+                  </label>
+                </div>
+              )}
 
               {/* 死亡狀態專屬：前線即時拍照／上傳遺體存證照片 */}
               {markStatus === 'deceased' && (

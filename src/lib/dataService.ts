@@ -12,9 +12,11 @@ import {
 import {
   EQUIPMENT_CATEGORIES,
   type AuditLog,
+  type DailyCombatReport,
   type DashboardBundle,
   type EquipmentCategory,
   type EquipmentStatus,
+  type LossCategory,
   type MortuaryCase,
   type MortuaryColdChainAsset,
   type MortuaryContact,
@@ -23,6 +25,7 @@ import {
   type PersonnelState,
   type PersonnelStatus,
   type PersonnelStatusEvent,
+  type ReplacementRequest,
   type RosterMember,
   type Unit,
   type UnitLevel,
@@ -44,6 +47,8 @@ export function loadDemoStore(): DemoStore {
         Array.isArray(parsed.roster) &&
         Array.isArray(parsed.mortuaryCases)
       ) {
+        if (!Array.isArray(parsed.dailyCombatReports)) parsed.dailyCombatReports = [];
+        if (!Array.isArray(parsed.replacementRequests)) parsed.replacementRequests = [];
         return parsed;
       }
     }
@@ -85,6 +90,7 @@ function recalcDemoUnitFromRoster(store: DemoStore, unitId: string, actorId: str
     severe_injury_count: members.filter((m) => m.status === 'severe_injury').length,
     deceased_count: members.filter((m) => m.status === 'deceased').length,
     missing_count: members.filter((m) => m.status === 'missing').length,
+    captured_count: members.filter((m) => m.status === 'captured').length,
     notes: `由單位名冊即時同步（共 ${members.length} 員）`,
     updated_by: actorId,
     updated_at: ts,
@@ -177,6 +183,8 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       mColdRes,
       mHpRes,
       mContactsRes,
+      dailyReportsRes,
+      replacementRes,
     ] = await Promise.all([
       supabase
         .from('units')
@@ -200,7 +208,7 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
             .from('personnel_status_events')
             .select('*')
             .order('event_time', { ascending: false })
-            .limit(120)
+            .limit(200)
         : Promise.resolve({ data: [] as PersonnelStatusEvent[], error: null }),
       canMortuary
         ? supabase
@@ -216,7 +224,7 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
         : Promise.resolve({ data: [] as MortuaryFacility[], error: null }),
       canMortuary
         ? supabase
-            .from('mortuary_cold_chain_assets')
+            .from('mortuary_cold_chain')
             .select('*')
             .order('axis', { ascending: true })
         : Promise.resolve({ data: [] as MortuaryColdChainAsset[], error: null }),
@@ -229,6 +237,20 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       canMortuary
         ? supabase.from('mortuary_contacts').select('*')
         : Promise.resolve({ data: [] as MortuaryContact[], error: null }),
+      !profile.is_civil_carrier && (canRoster || canViewModule(profile, 'personnel'))
+        ? supabase
+            .from('daily_combat_reports')
+            .select('*')
+            .order('period_end', { ascending: false })
+            .limit(60)
+        : Promise.resolve({ data: [] as DailyCombatReport[], error: null }),
+      !profile.is_civil_carrier && (canRoster || canViewModule(profile, 'personnel'))
+        ? supabase
+            .from('replacement_requests')
+            .select('*')
+            .order('request_time', { ascending: false })
+            .limit(60)
+        : Promise.resolve({ data: [] as ReplacementRequest[], error: null }),
     ]);
 
     if (unitsRes.error) throw new Error(`讀取單位清單失敗：${unitsRes.error.message}`);
@@ -251,6 +273,12 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       mortuaryColdChain: mColdRes.error ? [] : ((mColdRes.data ?? []) as MortuaryColdChainAsset[]),
       mortuaryHandoverPoints: mHpRes.error ? [] : ((mHpRes.data ?? []) as MortuaryHandoverPoint[]),
       mortuaryContacts: mContactsRes.error ? [] : ((mContactsRes.data ?? []) as MortuaryContact[]),
+      dailyCombatReports: dailyReportsRes.error
+        ? []
+        : ((dailyReportsRes.data ?? []) as DailyCombatReport[]),
+      replacementRequests: replacementRes.error
+        ? []
+        : ((replacementRes.data ?? []) as ReplacementRequest[]),
     };
   }
 
@@ -290,6 +318,16 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
     mortuaryColdChain: canMortuary ? [...store.mortuaryColdChain] : [],
     mortuaryHandoverPoints: canMortuary ? [...store.mortuaryHandoverPoints] : [],
     mortuaryContacts: canMortuary ? [...store.mortuaryContacts] : [],
+    dailyCombatReports:
+      !profile.is_civil_carrier &&
+      (canViewModule(profile, 'roster') || canViewModule(profile, 'personnel'))
+        ? (store.dailyCombatReports ?? []).filter((r) => accessibleIds.has(r.unit_id))
+        : [],
+    replacementRequests:
+      !profile.is_civil_carrier &&
+      (canViewModule(profile, 'roster') || canViewModule(profile, 'personnel'))
+        ? (store.replacementRequests ?? []).filter((r) => accessibleIds.has(r.unit_id))
+        : [],
   };
 }
 
@@ -358,6 +396,7 @@ export async function updatePersonnelStatus(
     severe_injury_count: number;
     deceased_count: number;
     missing_count: number;
+    captured_count?: number;
     notes: string;
   }
 ): Promise<void> {
@@ -367,6 +406,7 @@ export async function updatePersonnelStatus(
     severe_injury_count: Math.max(0, Math.floor(payload.severe_injury_count)),
     deceased_count: Math.max(0, Math.floor(payload.deceased_count)),
     missing_count: Math.max(0, Math.floor(payload.missing_count)),
+    captured_count: Math.max(0, Math.floor(payload.captured_count ?? 0)),
     notes: payload.notes.trim(),
   };
 
@@ -401,7 +441,7 @@ export async function updatePersonnelStatus(
     action: '更新現員狀態',
     unit_id: unit.id,
     unit_name: unit.name,
-    summary: `存活 ${clean.alive_count} / 輕傷 ${clean.minor_injury_count} / 重傷 ${clean.severe_injury_count} / 死亡 ${clean.deceased_count} / 失蹤 ${clean.missing_count}`,
+    summary: `存活 ${clean.alive_count} / 輕傷 ${clean.minor_injury_count} / 重傷 ${clean.severe_injury_count} / 死亡 ${clean.deceased_count} / 失蹤 ${clean.missing_count} / 被俘 ${clean.captured_count}`,
   });
 }
 
@@ -667,6 +707,8 @@ export interface MarkStatusPayload {
   longitude: number | null;
   mgrs: string;
   notes: string;
+  loss_category?: LossCategory;
+  is_key_personnel?: boolean;
   photo_ref?: string;
   photo_data_url?: string | null;
 }
@@ -700,6 +742,8 @@ export async function markRosterMemberStatus(
         longitude: lng,
         mgrs,
         status_notes: notes,
+        loss_category: payload.loss_category ?? 'combat',
+        is_key_personnel: Boolean(payload.is_key_personnel),
         updated_by: actor.id,
       })
       .eq('id', member.id);
@@ -717,6 +761,8 @@ export async function markRosterMemberStatus(
       longitude: lng,
       mgrs,
       notes,
+      loss_category: payload.loss_category ?? 'combat',
+      is_key_personnel: Boolean(payload.is_key_personnel),
       recorded_by: actor.id,
       recorded_by_name: actorName,
     });
@@ -755,6 +801,8 @@ export async function markRosterMemberStatus(
       longitude: lng,
       mgrs,
       status_notes: notes,
+      loss_category: payload.loss_category ?? 'combat',
+      is_key_personnel: Boolean(payload.is_key_personnel),
       updated_by: actor.id,
       updated_at: new Date().toISOString(),
     };
@@ -772,6 +820,8 @@ export async function markRosterMemberStatus(
       longitude: lng,
       mgrs,
       notes,
+      loss_category: payload.loss_category ?? 'combat',
+      is_key_personnel: Boolean(payload.is_key_personnel),
       recorded_by: actor.id,
       recorded_by_name: actorName,
       created_at: new Date().toISOString(),
@@ -1232,7 +1282,7 @@ export async function toggleColdChainSurveyed(
 ): Promise<void> {
   if (isSupabaseConfigured && supabase) {
     const { error } = await supabase
-      .from('mortuary_cold_chain_assets')
+      .from('mortuary_cold_chain')
       .update({ surveyed })
       .eq('id', asset.id);
     if (error) throw new Error(`更新冷鏈現勘狀態失敗：${error.message}`);
@@ -1284,6 +1334,140 @@ export async function updateHandoverPointStatus(
     unit_id: null,
     unit_name: hp.name,
     summary: `[${hp.code}] 狀態變更為 ${status}`,
+  });
+}
+
+// ============================================================================
+// 模組 6：人事官作業（戰鬥人員日報表、兵員補充申請附件八／九）
+// ============================================================================
+
+export async function saveDailyCombatReport(
+  actor: UserProfile,
+  report: DailyCombatReport
+): Promise<void> {
+  const now = new Date().toISOString();
+  const payload: DailyCombatReport = {
+    ...report,
+    id: report.id || genId(),
+    updated_at: now,
+    created_at: report.created_at || now,
+  };
+
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('daily_combat_reports')
+      .upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(`儲存戰鬥人員日報表失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const list = store.dailyCombatReports ?? [];
+    const idx = list.findIndex((r) => r.id === payload.id);
+    if (idx >= 0) list[idx] = payload;
+    else list.unshift(payload);
+    store.dailyCombatReports = list;
+    saveDemoStore(store);
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'personnel',
+    action: '儲存戰鬥人員日報表',
+    unit_id: payload.unit_id,
+    unit_name: payload.unit_name,
+    summary: `編號 ${payload.report_no}（狀態：${payload.status}，共 ${payload.rows.length} 個單位）`,
+  });
+}
+
+export async function deleteDailyCombatReport(
+  actor: UserProfile,
+  report: DailyCombatReport
+): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('daily_combat_reports')
+      .delete()
+      .eq('id', report.id);
+    if (error) throw new Error(`刪除戰鬥人員日報表失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    store.dailyCombatReports = (store.dailyCombatReports ?? []).filter((r) => r.id !== report.id);
+    saveDemoStore(store);
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'personnel',
+    action: '刪除戰鬥人員日報表',
+    unit_id: report.unit_id,
+    unit_name: report.unit_name,
+    summary: `刪除編號 ${report.report_no}`,
+  });
+}
+
+export async function saveReplacementRequest(
+  actor: UserProfile,
+  req: ReplacementRequest
+): Promise<void> {
+  const now = new Date().toISOString();
+  const payload: ReplacementRequest = {
+    ...req,
+    id: req.id || genId(),
+    updated_at: now,
+    created_at: req.created_at || now,
+  };
+
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('replacement_requests')
+      .upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(`儲存兵員補充申請失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const list = store.replacementRequests ?? [];
+    const idx = list.findIndex((r) => r.id === payload.id);
+    if (idx >= 0) list[idx] = payload;
+    else list.unshift(payload);
+    store.replacementRequests = list;
+    saveDemoStore(store);
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'personnel',
+    action: '儲存兵員補充申請',
+    unit_id: payload.unit_id,
+    unit_name: payload.unit_name,
+    summary: `單號 ${payload.request_no}（類型：${payload.request_type}，狀態：${payload.status}）`,
+  });
+}
+
+export async function deleteReplacementRequest(
+  actor: UserProfile,
+  req: ReplacementRequest
+): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('replacement_requests')
+      .delete()
+      .eq('id', req.id);
+    if (error) throw new Error(`刪除兵員補充申請失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    store.replacementRequests = (store.replacementRequests ?? []).filter((r) => r.id !== req.id);
+    saveDemoStore(store);
+  }
+
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'personnel',
+    action: '刪除兵員補充申請',
+    unit_id: req.unit_id,
+    unit_name: req.unit_name,
+    summary: `刪除單號 ${req.request_no}`,
   });
 }
 

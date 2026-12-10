@@ -36,6 +36,7 @@ interface EditDraft {
   severe_injury_count: number;
   deceased_count: number;
   missing_count: number;
+  captured_count: number;
   notes: string;
 }
 
@@ -53,6 +54,7 @@ export function PersonnelModule({
     severe_injury_count: 0,
     deceased_count: 0,
     missing_count: 0,
+    captured_count: 0,
     notes: '',
   });
   const [saving, setSaving] = useState(false);
@@ -81,6 +83,7 @@ export function PersonnelModule({
           severe_injury_count: 0,
           deceased_count: 0,
           missing_count: 0,
+          captured_count: 0,
           notes: '',
           updated_by: null,
           updated_at: '',
@@ -96,11 +99,12 @@ export function PersonnelModule({
       severe: acc.severe + r.status.severe_injury_count,
       deceased: acc.deceased + r.status.deceased_count,
       missing: acc.missing + r.status.missing_count,
+      captured: acc.captured + (r.status.captured_count ?? 0),
     }),
-    { alive: 0, minor: 0, severe: 0, deceased: 0, missing: 0 }
+    { alive: 0, minor: 0, severe: 0, deceased: 0, missing: 0, captured: 0 }
   );
   const grandTotal =
-    totals.alive + totals.minor + totals.severe + totals.deceased + totals.missing;
+    totals.alive + totals.minor + totals.severe + totals.deceased + totals.missing + totals.captured;
 
   function startEdit(unit: Unit, s: PersonnelStatus) {
     setFeedback(null);
@@ -111,6 +115,7 @@ export function PersonnelModule({
       severe_injury_count: s.severe_injury_count,
       deceased_count: s.deceased_count,
       missing_count: s.missing_count,
+      captured_count: s.captured_count ?? 0,
       notes: s.notes,
     });
   }
@@ -139,6 +144,7 @@ export function PersonnelModule({
     { label: '重傷', count: totals.severe, color: 'text-orange-400', bar: 'bg-orange-500', box: 'border-orange-500/30 bg-orange-500/10' },
     { label: '死亡', count: totals.deceased, color: 'text-rose-400', bar: 'bg-rose-500', box: 'border-rose-500/30 bg-rose-500/10' },
     { label: '失蹤', count: totals.missing, color: 'text-purple-300', bar: 'bg-purple-500', box: 'border-purple-500/30 bg-purple-500/10' },
+    { label: '被俘', count: totals.captured, color: 'text-indigo-300', bar: 'bg-indigo-500', box: 'border-indigo-500/30 bg-indigo-500/10' },
   ];
 
   return (
@@ -185,7 +191,7 @@ export function PersonnelModule({
 
       {/* 五大狀態彙總卡片與比例長條圖 */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
           {statItems.map((item, idx) => (
             <div
               key={item.label}
@@ -238,6 +244,7 @@ export function PersonnelModule({
                 <th className="px-3 py-3.5 font-medium text-right text-orange-400">重傷</th>
                 <th className="px-3 py-3.5 font-medium text-right text-rose-400">死亡</th>
                 <th className="px-3 py-3.5 font-medium text-right text-purple-300">失蹤</th>
+                <th className="px-3 py-3.5 font-medium text-right text-indigo-300">被俘</th>
                 <th className="px-4 py-3.5 font-medium text-right">合計</th>
                 <th className="px-4 py-3.5 font-medium">備註</th>
                 <th className="px-5 py-3.5 font-medium text-right">操作</th>
@@ -252,7 +259,8 @@ export function PersonnelModule({
                     draft.minor_injury_count +
                     draft.severe_injury_count +
                     draft.deceased_count +
-                    draft.missing_count
+                    draft.missing_count +
+                    draft.captured_count
                   : sumPersonnelStatus(status);
                 const mismatch =
                   showManningCheck && currentManning !== null && currentManning !== rowSum;
@@ -288,6 +296,7 @@ export function PersonnelModule({
                         ['severe_injury_count', 'text-orange-400'],
                         ['deceased_count', 'text-rose-400'],
                         ['missing_count', 'text-purple-300'],
+                        ['captured_count', 'text-indigo-300'],
                       ] as const
                     ).map(([field, colorCls]) => (
                       <td key={field} className="px-3 py-4 text-right tabular-nums">
@@ -305,7 +314,7 @@ export function PersonnelModule({
                             className="w-16 text-right rounded-lg bg-slate-950 border border-sky-500/60 px-2 py-1 text-white focus:outline-none"
                           />
                         ) : (
-                          <span className={`font-semibold ${colorCls}`}>{status[field]}</span>
+                          <span className={`font-semibold ${colorCls}`}>{status[field] ?? 0}</span>
                         )}
                       </td>
                     ))}

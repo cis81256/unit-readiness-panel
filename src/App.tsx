@@ -14,6 +14,7 @@ import { LoginPage } from './components/LoginPage';
 import { PendingApproval } from './components/PendingApproval';
 import { Layout } from './components/Layout';
 import { OverviewDashboard } from './components/OverviewDashboard';
+import { S1OpsModule } from './components/S1OpsModule';
 import { RosterModule } from './components/RosterModule';
 import { MortuaryModule } from './components/MortuaryModule';
 import { ManningModule } from './components/ManningModule';
@@ -67,6 +68,8 @@ function isTabAllowed(profile: UserProfile, tab: NavTab): boolean {
         canViewModule(profile, 'roster') ||
         canViewModule(profile, 'mortuary')
       );
+    case 's1_ops':
+      return canViewModule(profile, 'roster') || canViewModule(profile, 'personnel');
     case 'roster':
       return canViewModule(profile, 'roster');
     case 'mortuary':
@@ -101,6 +104,8 @@ function AuthenticatedWorkspace() {
     mortuaryColdChain: [],
     mortuaryHandoverPoints: [],
     mortuaryContacts: [],
+    dailyCombatReports: [],
+    replacementRequests: [],
   });
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -135,7 +140,8 @@ function AuthenticatedWorkspace() {
           (p.minor_injury_count > 0 ||
             p.severe_injury_count > 0 ||
             p.deceased_count > 0 ||
-            p.missing_count > 0)
+            p.missing_count > 0 ||
+            (p.captured_count ?? 0) > 0)
       );
       const eq = eqAgg.get(u.id);
       const eqPct = eq ? calcPercent(eq.op, eq.total) : null;
@@ -419,6 +425,15 @@ function AuthenticatedWorkspace() {
               onToggleAnomalyOnly={() => setOverviewAnomalyOnly((v) => !v)}
               treeCollapsed={overviewTreeCollapsed}
               onToggleTreeCollapsed={() => setOverviewTreeCollapsed((v) => !v)}
+            />
+          )}
+
+          {activeTab === 's1_ops' && isTabAllowed(profile, 's1_ops') && (
+            <S1OpsModule
+              profile={profile}
+              bundle={bundle}
+              selectedUnitId={selectedUnitId}
+              onChanged={loadData}
             />
           )}
 

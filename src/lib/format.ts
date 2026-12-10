@@ -111,7 +111,7 @@ export function getEquipmentRateTone(pct: number | null): {
   };
 }
 
-/** 計算現員狀態五項總計 */
+/** 計算現員狀態六項總計（含被俘） */
 export function sumPersonnelStatus(row?: PersonnelStatus | null): number {
   if (!row) return 0;
   return (
@@ -119,7 +119,8 @@ export function sumPersonnelStatus(row?: PersonnelStatus | null): number {
     row.minor_injury_count +
     row.severe_injury_count +
     row.deceased_count +
-    row.missing_count
+    row.missing_count +
+    (row.captured_count ?? 0)
   );
 }
 
@@ -407,8 +408,12 @@ export function buildAtakCotXml(member: RosterMember, unitFullPath: string): str
   let cotType = 'a-f-G-U-C'; // 我軍單位／正常人員
   if (member.status === 'minor_injury' || member.status === 'severe_injury') {
     cotType = 'b-r-f-h-c'; // CASEVAC / 傷患救護點
-  } else if (member.status === 'deceased' || member.status === 'missing') {
-    cotType = 'b-m-p-w'; // 緊急標記點（死亡／失蹤定位）
+  } else if (
+    member.status === 'deceased' ||
+    member.status === 'missing' ||
+    member.status === 'captured'
+  ) {
+    cotType = 'b-m-p-w'; // 緊急標記點（死亡／失蹤／被俘定位）
   }
 
   const callsign = `${member.full_name}(${stateMeta.label})`;
@@ -575,4 +580,41 @@ export async function compressImageToDataUrl(
     };
     reader.readAsDataURL(file);
   });
+}
+
+/** 依階級字串歸類為軍官／士官／士兵 */
+export function classifyRankGroup(rank: string): 'officer' | 'nco' | 'enlisted' {
+  const r = (rank || '').trim();
+  if (/(將|上校|中校|少校|上尉|中尉|少尉)/.test(r)) return 'officer';
+  if (/(士官長|上士|中士|下士)/.test(r)) return 'nco';
+  return 'enlisted';
+}
+
+/** 依階級對應附件八縱軸階級名稱 */
+export function mapToAnnex8Rank(rank: string): string {
+  const r = (rank || '').trim();
+  if (r.includes('上校')) return '上校';
+  if (r.includes('中校')) return '中校';
+  if (r.includes('少校')) return '少校';
+  if (r.includes('上尉')) return '上尉';
+  if (r.includes('中尉')) return '中尉';
+  if (r.includes('少尉')) return '少尉';
+  if (r.includes('士官長')) return '士官長';
+  if (r.includes('上士')) return '上士';
+  if (r.includes('中士')) return '中士';
+  if (r.includes('下士')) return '下士';
+  return '士兵';
+}
+
+/** 依單位代碼／名稱推估附件八所屬兵科 */
+export function inferUnitBranch(unitCode: string, unitName: string): string {
+  const s = `${unitCode} ${unitName}`.toUpperCase();
+  if (s.includes('TK') || s.includes('戰車') || s.includes('裝甲')) return '裝甲';
+  if (s.includes('ART') || s.includes('MTR') || s.includes('砲')) return '砲兵';
+  if (s.includes('ENG') || s.includes('工兵')) return '工兵';
+  if (s.includes('SIG') || s.includes('通信') || s.includes('通資')) return '通資電';
+  if (s.includes('MNT') || s.includes('修護') || s.includes('保修')) return '兵工';
+  if (s.includes('SPT') || s.includes('支援')) return '經理';
+  if (s.includes('HQ') || s.includes('旅部') || s.includes('營部')) return '行政';
+  return '步兵';
 }

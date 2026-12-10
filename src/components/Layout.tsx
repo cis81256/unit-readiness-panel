@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
+  FileSpreadsheet,
   UserSquare2,
   FileCheck2,
   Users,
@@ -79,6 +80,12 @@ export function Layout({
       label: '綜合戰力總覽',
       icon: <LayoutDashboard className="w-4 h-4" />,
       visible: !isCivilCarrier && (showManning || showPersonnel || showEquipment || showRoster || showMortuary),
+    },
+    {
+      id: 's1_ops',
+      label: '人事官作業',
+      icon: <FileSpreadsheet className="w-4 h-4" />,
+      visible: !isCivilCarrier && (showRoster || showPersonnel),
     },
     {
       id: 'roster',
@@ -268,6 +275,7 @@ export function Layout({
   const showUnitSelector =
     !isCivilCarrier &&
     (activeTab === 'overview' ||
+      activeTab === 's1_ops' ||
       activeTab === 'roster' ||
       activeTab === 'mortuary' ||
       activeTab === 'manning' ||

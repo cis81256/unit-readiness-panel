@@ -7,7 +7,8 @@ export type PersonnelState =
   | 'minor_injury'
   | 'severe_injury'
   | 'deceased'
-  | 'missing';
+  | 'missing'
+  | 'captured';
 
 export const PERSONNEL_STATES: {
   key: PersonnelState;
@@ -57,6 +58,26 @@ export const PERSONNEL_STATES: {
     textClass: 'text-purple-300',
     dotClass: 'bg-purple-400',
   },
+  {
+    key: 'captured',
+    label: '被俘',
+    shortLabel: '俘',
+    badgeClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    textClass: 'text-indigo-300',
+    dotClass: 'bg-indigo-400',
+  },
+];
+
+export type LossCategory = 'combat' | 'non_combat' | 'admin';
+
+export const LOSS_CATEGORIES: {
+  key: LossCategory;
+  label: string;
+  desc: string;
+}[] = [
+  { key: 'combat', label: '作戰損耗', desc: '因敵軍武器直接或間接攻擊所致傷亡、失蹤、被俘' },
+  { key: 'non_combat', label: '非作戰損耗', desc: '車禍、構工、搬運、爆破等非直接戰鬥之意外損耗' },
+  { key: 'admin', label: '行政損耗', desc: '傷病後送、調職、離職、逃亡、輪調或移送法辦等' },
 ];
 
 export const BLOOD_TYPES = [
@@ -112,6 +133,7 @@ export type ModuleKey = 'manning' | 'personnel' | 'equipment' | 'roster' | 'mort
 
 export type NavTab =
   | 'overview'
+  | 's1_ops'
   | 'roster'
   | 'mortuary'
   | 'manning'
@@ -175,6 +197,7 @@ export interface PersonnelStatus {
   severe_injury_count: number;
   deceased_count: number;
   missing_count: number;
+  captured_count?: number;
   notes: string;
   updated_by: string | null;
   updated_at: string;
@@ -210,6 +233,8 @@ export interface RosterMember {
   longitude: number | null;
   mgrs: string;
   status_notes: string;
+  loss_category?: LossCategory;
+  is_key_personnel?: boolean;
   extra_data?: Record<string, string>;
   updated_by: string | null;
   updated_at: string;
@@ -230,6 +255,8 @@ export interface PersonnelStatusEvent {
   longitude: number | null;
   mgrs: string;
   notes: string;
+  loss_category?: LossCategory;
+  is_key_personnel?: boolean;
   recorded_by: string | null;
   recorded_by_name: string;
   created_at: string;
@@ -502,6 +529,164 @@ export interface MortuaryContact {
   notes: string;
 }
 
+// ============================================================================
+// 人事官作業模組（戰鬥人員日報表、附件八兵員判斷申請表、附件九人員申請回覆表）
+// 依據：陸軍人事教範（民國113年12月25日頒行）第六章、附件二、附件七、附件八、附件九
+// ============================================================================
+
+export type S1DocStatus = 'draft' | 'submitted' | 'reviewed';
+
+export interface DailyCombatUnitRow {
+  unit_id: string;
+  unit_code: string;
+  unit_name: string;
+  authorized_officers: number;
+  authorized_ncos: number;
+  authorized_enlisted: number;
+  current_officers: number;
+  current_ncos: number;
+  current_enlisted: number;
+  // 本期增加兵力
+  gain_replacement: number;
+  gain_returned: number;
+  // 作戰損耗（陣亡／重傷／輕傷／失蹤／被俘／被拘留）
+  combat_kia: number;
+  combat_wia_severe: number;
+  combat_wia_minor: number;
+  combat_mia: number;
+  combat_pow: number;
+  combat_detained: number;
+  // 非作戰損耗與行政損耗
+  non_combat_loss: number;
+  admin_loss: number;
+}
+
+export interface DailyCombatKeyCasualty {
+  roster_id?: string;
+  unit_name: string;
+  rank: string;
+  duty_title: string;
+  person_name: string;
+  status: PersonnelState;
+  loss_category: LossCategory;
+  notes: string;
+}
+
+export interface DailyCombatReport {
+  id: string;
+  report_no: string;
+  unit_id: string;
+  unit_name: string;
+  classification: string;
+  recipient: string;
+  sender: string;
+  doc_number: string;
+  station_location: string;
+  period_start: string; // 前一日 18:00 ISO
+  period_end: string;   // 當日 18:00 ISO
+  rows: DailyCombatUnitRow[];
+  key_casualties: DailyCombatKeyCasualty[];
+  summary_notes: string;
+  status: S1DocStatus;
+  prepared_by_name: string;
+  reviewed_by_name: string;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const ANNEX8_BRANCHES = [
+  '步兵',
+  '裝甲',
+  '砲兵',
+  '工兵',
+  '通資電',
+  '運輸',
+  '政戰',
+  '憲兵',
+  '測量',
+  '化學',
+  '軍法',
+  '行政',
+  '財務',
+  '經理',
+  '軍醫',
+  '兵工',
+] as const;
+
+export const ANNEX8_RANKS = [
+  '上校',
+  '中校',
+  '少校',
+  '上尉',
+  '中尉',
+  '少尉',
+  '士官長',
+  '上士',
+  '中士',
+  '下士',
+  '士兵',
+] as const;
+
+export type ReplacementRequestType = 'estimate' | 'replenishment' | 'emergency';
+export type ReplacementMode = 'individual' | 'unit';
+
+export interface ReplacementLineItem {
+  id: string;
+  duty_title: string;
+  mos_code: string;
+  req_officers: number;
+  req_ncos: number;
+  req_enlisted: number;
+  reason: string;
+  desired_time: string;
+  desired_location: string;
+  notes: string;
+  // 核轉單位處理情形（回覆欄）
+  alloc_officers: number;
+  alloc_ncos: number;
+  alloc_enlisted: number;
+  pending_officers: number;
+  pending_ncos: number;
+  pending_enlisted: number;
+  reply_notes: string;
+}
+
+export interface ReplacementRequest {
+  id: string;
+  request_no: string;
+  unit_id: string;
+  unit_name: string;
+  request_type: ReplacementRequestType;
+  replacement_mode: ReplacementMode;
+  classification: string;
+  // 申請端表頭
+  recipient: string;
+  sender: string;
+  doc_number: string;
+  station_location: string;
+  request_time: string;
+  copy_to: string;
+  // 核轉／回覆端表頭
+  review_recipient: string;
+  reviewer_unit: string;
+  review_doc_number: string;
+  review_station: string;
+  review_time: string | null;
+  review_opinion: string;
+  // 附件八：兵科 × 階級矩陣（key = `${rank}__${branch}` -> number）
+  annex8_matrix: Record<string, number>;
+  annex8_notes: string;
+  // 附件九：職稱／專長明細與核覆
+  annex9_items: ReplacementLineItem[];
+  status: S1DocStatus;
+  prepared_by_name: string;
+  reviewed_by_name: string;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DashboardBundle {
   units: Unit[];
   manning: UnitManning[];
@@ -514,6 +699,8 @@ export interface DashboardBundle {
   mortuaryColdChain: MortuaryColdChainAsset[];
   mortuaryHandoverPoints: MortuaryHandoverPoint[];
   mortuaryContacts: MortuaryContact[];
+  dailyCombatReports: DailyCombatReport[];
+  replacementRequests: ReplacementRequest[];
 }
 
 export interface DemoAccountPreset {

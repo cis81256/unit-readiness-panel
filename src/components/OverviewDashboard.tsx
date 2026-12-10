@@ -101,6 +101,16 @@ function PersonnelStatusStrip({
       >
         {p.missing_count}
       </span>
+      <span className="text-slate-700">/</span>
+      <span
+        className={numCls(
+          p.captured_count ?? 0,
+          'bg-indigo-500/25 text-indigo-300 border-indigo-500/50'
+        )}
+        title="被俘"
+      >
+        {p.captured_count ?? 0}
+      </span>
       <span className="text-slate-500 ml-0.5">({sumPersonnelStatus(p)})</span>
     </span>
   );
@@ -199,21 +209,24 @@ export function OverviewDashboard({
       severe: acc.severe + r.severe_injury_count,
       deceased: acc.deceased + r.deceased_count,
       missing: acc.missing + r.missing_count,
+      captured: acc.captured + (r.captured_count ?? 0),
     }),
-    { alive: 0, minor: 0, severe: 0, deceased: 0, missing: 0 }
+    { alive: 0, minor: 0, severe: 0, deceased: 0, missing: 0, captured: 0 }
   );
   const personnelTrackedTotal =
     personnelTotals.alive +
     personnelTotals.minor +
     personnelTotals.severe +
     personnelTotals.deceased +
-    personnelTotals.missing;
+    personnelTotals.missing +
+    personnelTotals.captured;
   const alivePct = calcPercent(personnelTotals.alive, personnelTrackedTotal);
   const totalAbnormalPersonnel =
     personnelTotals.minor +
     personnelTotals.severe +
     personnelTotals.deceased +
-    personnelTotals.missing;
+    personnelTotals.missing +
+    personnelTotals.captured;
 
   // 3. 主戰裝備彙總
   const equipmentRows = useMemo(
@@ -279,7 +292,8 @@ export function OverviewDashboard({
           (p.minor_injury_count > 0 ||
             p.severe_injury_count > 0 ||
             p.deceased_count > 0 ||
-            p.missing_count > 0)
+            p.missing_count > 0 ||
+            (p.captured_count ?? 0) > 0)
       );
       const hasEqAnomaly = Boolean(showEquipment && eqPct !== null && eqPct < 90);
       result.set(u.id, {
