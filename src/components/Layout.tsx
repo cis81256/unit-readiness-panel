@@ -90,16 +90,10 @@ export function Layout({
         (showManning || showPersonnel || showEquipment || showRoster || showMortuary || showS1Ops),
     },
     {
-      id: 'medic_triage',
-      label: '野戰檢傷判定',
-      icon: <Stethoscope className="w-4 h-4" />,
-      visible: showMedicTriage,
-    },
-    {
-      id: 's1_ops',
-      label: '人事官作業',
-      icon: <FileSpreadsheet className="w-4 h-4" />,
-      visible: showS1Ops,
+      id: 'personnel',
+      label: '現員狀態管理',
+      icon: <HeartPulse className="w-4 h-4" />,
+      visible: showPersonnel,
     },
     {
       id: 'roster',
@@ -108,28 +102,34 @@ export function Layout({
       visible: showRoster,
     },
     {
+      id: 's1_ops',
+      label: '人事報表作業',
+      icon: <FileSpreadsheet className="w-4 h-4" />,
+      visible: showS1Ops,
+    },
+    {
       id: 'mortuary',
       label: isCivilCarrier ? '冷鏈承運與點交簽收' : '軍墓勤務管制',
       icon: <FileCheck2 className="w-4 h-4" />,
       visible: showMortuary,
     },
     {
-      id: 'manning',
-      label: '單位編現管理',
-      icon: <Users className="w-4 h-4" />,
-      visible: showManning,
-    },
-    {
-      id: 'personnel',
-      label: '現員狀態管理',
-      icon: <HeartPulse className="w-4 h-4" />,
-      visible: showPersonnel,
-    },
-    {
       id: 'equipment',
       label: '主戰裝備現況',
       icon: <Shield className="w-4 h-4" />,
       visible: showEquipment,
+    },
+    {
+      id: 'medic_triage',
+      label: '野戰檢傷分類',
+      icon: <Stethoscope className="w-4 h-4" />,
+      visible: showMedicTriage,
+    },
+    {
+      id: 'manning',
+      label: '單位編現管理',
+      icon: <Users className="w-4 h-4" />,
+      visible: showManning,
     },
   ];
 
