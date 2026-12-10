@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   Stethoscope,
   Search,
   CheckCircle2,
   AlertCircle,
   Camera,
+  ImagePlus,
+  Crosshair,
+  Save,
   Eye,
   X,
   ShieldCheck,
@@ -18,6 +21,7 @@ import {
   medicCertifyDeathCase,
 } from '../lib/dataService';
 import {
+  compressImageToDataUrl,
   formatDateTime,
   getPersonnelStateMeta,
   getScopedUnits,
@@ -89,6 +93,24 @@ export function MedicTriageModule({
   const [filterMode, setFilterMode] = useState<'casualties' | 'all' | 'severe' | 'minor' | 'deceased'>('casualties');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [quickNote, setQuickNote] = useState('');
+  // 醫務站／檢傷預設地點與 GPS（供批次檢傷與死亡判定快速帶入）
+  const [stationLocation, setStationLocation] = useState('野戰救護站');
+  const [stationLat, setStationLat] = useState('');
+  const [stationLng, setStationLng] = useState('');
+  const [stationMgrs, setStationMgrs] = useState('');
+  const [locatingStationGps, setLocatingStationGps] = useState(false);
+
+  // 醫官死亡判定與遺體定位確認彈窗
+  const [deathTarget, setDeathTarget] = useState<RosterMember | null>(null);
+  const [deathLoc, setDeathLoc] = useState('');
+  const [deathLat, setDeathLat] = useState('');
+  const [deathLng, setDeathLng] = useState('');
+  const [deathMgrs, setDeathMgrs] = useState('');
+  const [deathNotes, setDeathNotes] = useState('');
+  const [deathPhotoRef, setDeathPhotoRef] = useState('');
+  const [deathPhotoDataUrl, setDeathPhotoDataUrl] = useState<string | null>(null);
+  const [locatingDeathGps, setLocatingDeathGps] = useState(false);
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -164,25 +186,130 @@ export function MedicTriageModule({
   const safePage = Math.min(page, totalPages);
   const pageItems = filteredRoster.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
+  function grabGpsTo(
+    onSuccess: (lat: string, lng: string) => void,
+    setLoading: (v: boolean) => void
+  ) {
+    if (!navigator.geolocation) {
+      setFeedback({ type: 'err', text: '此瀏覽器不支援 GPS 定位功能' });
+      return;
+    }
+    setLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        onSuccess(pos.coords.latitude.toFixed(6), pos.coords.longitude.toFixed(6));
+        setLoading(false);
+      },
+      (err) => {
+        setFeedback({ type: 'err', text: `無法取得 GPS 定位：${err.message}` });
+        setLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  function openDeathConfirmModal(member: RosterMember) {
+    setFeedback(null);
+    setDeathTarget(member);
+    setDeathLoc(member.location_name || stationLocation || '野戰救護站');
+    setDeathLat(
+      member.latitude !== null ? String(member.latitude) : stationLat
+    );
+    setDeathLng(
+      member.longitude !== null ? String(member.longitude) : stationLng
+    );
+    setDeathMgrs(member.mgrs || stationMgrs || '');
+    setDeathNotes(
+      quickNote.trim() || member.status_notes || '經醫務人員檢傷急救無效，宣告死亡'
+    );
+    setDeathPhotoRef('');
+    setDeathPhotoDataUrl(null);
+  }
+
+  async function handleDeathPhotoFile(file: File | null | undefined) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setDeathPhotoDataUrl(dataUrl);
+      if (!deathPhotoRef.trim()) {
+        setDeathPhotoRef(file.name || `MEDIC-${Date.now().toString().slice(-6)}.jpg`);
+      }
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : '處理照片失敗' });
+    }
+  }
+
+  async function handleSubmitDeathConfirm(e: FormEvent) {
+    e.preventDefault();
+    if (!deathTarget) return;
+    const unit = unitMap.get(deathTarget.unit_id);
+    if (!unit) return;
+
+    const parsedLat = deathLat.trim() === '' ? null : Number(deathLat.trim());
+    const parsedLng = deathLng.trim() === '' ? null : Number(deathLng.trim());
+    if (
+      (parsedLat !== null && (Number.isNaN(parsedLat) || parsedLat < -90 || parsedLat > 90)) ||
+      (parsedLng !== null && (Number.isNaN(parsedLng) || parsedLng < -180 || parsedLng > 180))
+    ) {
+      setFeedback({ type: 'err', text: '請輸入正確的緯度 (-90~90) 與經度 (-180~180)' });
+      return;
+    }
+
+    setBusyId(deathTarget.id);
+    setFeedback(null);
+    try {
+      await markRosterMemberStatus(profile, unit, deathTarget, {
+        status: 'deceased',
+        event_time: new Date().toISOString(),
+        location_name: deathLoc.trim() || '野戰救護站',
+        latitude: parsedLat,
+        longitude: parsedLng,
+        mgrs: deathMgrs.trim(),
+        notes: deathNotes.trim() || '經醫務人員宣告死亡',
+        loss_category: deathTarget.loss_category ?? 'combat',
+        is_key_personnel: deathTarget.is_key_personnel,
+        photo_ref: deathPhotoRef.trim() || undefined,
+        photo_data_url: deathPhotoDataUrl,
+      });
+      await onChanged();
+      setFeedback({
+        type: 'ok',
+        text: `已由醫務帳號（${profile.display_name || profile.email}）判定「${deathTarget.rank} ${deathTarget.full_name}」死亡，並同步紀錄遺體位置與軍墓點交表判定人`,
+      });
+      setDeathTarget(null);
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : '死亡判定失敗' });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function handleQuickStatus(
     member: RosterMember,
     nextStatus: Extract<PersonnelState, 'alive' | 'minor_injury' | 'severe_injury' | 'deceased'>
   ) {
+    // 判定死亡時開啟快速定位與拍照確認彈窗，確保遺體位置精確紀錄
+    if (nextStatus === 'deceased') {
+      openDeathConfirmModal(member);
+      return;
+    }
     const unit = unitMap.get(member.unit_id);
     if (!unit) return;
     setBusyId(member.id);
     setFeedback(null);
     try {
+      const sLat = stationLat.trim() === '' ? null : Number(stationLat.trim());
+      const sLng = stationLng.trim() === '' ? null : Number(stationLng.trim());
       const notePrefix = quickNote.trim()
         ? quickNote.trim()
         : member.status_notes || `醫務人員檢傷修正為「${getPersonnelStateMeta(nextStatus).label}」`;
       await markRosterMemberStatus(profile, unit, member, {
         status: nextStatus,
         event_time: new Date().toISOString(),
-        location_name: member.location_name || '野戰救護站',
-        latitude: member.latitude,
-        longitude: member.longitude,
-        mgrs: member.mgrs || '',
+        location_name: member.location_name || stationLocation.trim() || '野戰救護站',
+        latitude: member.latitude ?? (sLat !== null && Number.isFinite(sLat) ? sLat : null),
+        longitude: member.longitude ?? (sLng !== null && Number.isFinite(sLng) ? sLng : null),
+        mgrs: member.mgrs || stationMgrs.trim(),
         notes: notePrefix,
         loss_category: member.loss_category ?? 'combat',
         is_key_personnel: member.is_key_personnel,
@@ -191,10 +318,7 @@ export function MedicTriageModule({
       const label = getPersonnelStateMeta(nextStatus).label;
       setFeedback({
         type: 'ok',
-        text:
-          nextStatus === 'deceased'
-            ? `已由醫務帳號（${profile.display_name || profile.email}）判定「${member.rank} ${member.full_name}」死亡，並自動寫入軍墓點交表判定人與稽核紀錄`
-            : `已修正「${member.rank} ${member.full_name}」狀態為「${label}」`,
+        text: `已修正「${member.rank} ${member.full_name}」狀態為「${label}」`,
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : '檢傷更新失敗' });
@@ -238,16 +362,18 @@ export function MedicTriageModule({
     setFeedback(null);
     try {
       const label = getPersonnelStateMeta(targetStatus).label;
+      const sLat = stationLat.trim() === '' ? null : Number(stationLat.trim());
+      const sLng = stationLng.trim() === '' ? null : Number(stationLng.trim());
       const count = await batchMarkRosterStatus(
         profile,
         bundle.units,
         targets.map((member) => ({ member, status: targetStatus })),
         {
           event_time: new Date().toISOString(),
-          location_name: '野戰救護站（批次檢傷）',
-          latitude: null,
-          longitude: null,
-          mgrs: '',
+          location_name: stationLocation.trim() || '野戰救護站（批次檢傷）',
+          latitude: sLat !== null && Number.isFinite(sLat) ? sLat : null,
+          longitude: sLng !== null && Number.isFinite(sLng) ? sLng : null,
+          mgrs: stationMgrs.trim(),
           notes: quickNote.trim() || `醫務人員批次檢傷判定為「${label}」`,
           loss_category: 'combat',
         }
@@ -401,6 +527,52 @@ export function MedicTriageModule({
                 {lbl}
               </button>
             ))}
+          </div>
+        </div>
+
+        {/* 醫務站／檢傷地點與 GPS 預設設定列 */}
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs">
+          <div className="flex items-center gap-1.5 sm:col-span-2">
+            <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <input
+              type="text"
+              value={stationLocation}
+              onChange={(e) => setStationLocation(e.target.value)}
+              placeholder="目前救護站／檢傷地點（如：聯兵一營野戰救護站）"
+              className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-white"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={stationMgrs}
+              onChange={(e) => setStationMgrs(e.target.value)}
+              placeholder="MGRS（選填）"
+              className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 font-mono text-white"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              disabled={locatingStationGps}
+              onClick={() =>
+                grabGpsTo(
+                  (lat, lng) => {
+                    setStationLat(lat);
+                    setStationLng(lng);
+                  },
+                  setLocatingStationGps
+                )
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 font-semibold whitespace-nowrap"
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              {locatingStationGps
+                ? '定位中...'
+                : stationLat && stationLng
+                  ? `GPS ✓ (${stationLat.slice(0, 6)}, ${stationLng.slice(0, 7)})`
+                  : '抓取救護站 GPS'}
+            </button>
           </div>
         </div>
 
@@ -612,6 +784,193 @@ export function MedicTriageModule({
               下一頁
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 醫官死亡判定與遺體定位／拍照確認彈窗 */}
+      {deathTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
+          <form
+            onSubmit={handleSubmitDeathConfirm}
+            className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-slate-900 border border-rose-500/55 rounded-2xl shadow-2xl"
+          >
+            <div className="sticky top-0 bg-slate-900 px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  醫官死亡判定與遺體位置登載 — {deathTarget.rank} {deathTarget.full_name}
+                </h2>
+                <div className="text-xs text-emerald-300 mt-0.5">
+                  判定帳號：{profile.title ? `${profile.title} ` : ''}
+                  {profile.display_name || profile.email}（{profile.email}）
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeathTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold text-slate-300">遺體停放／陣亡地點 *</label>
+                  <button
+                    type="button"
+                    disabled={locatingDeathGps}
+                    onClick={() =>
+                      grabGpsTo(
+                        (lat, lng) => {
+                          setDeathLat(lat);
+                          setDeathLng(lng);
+                        },
+                        setLocatingDeathGps
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 font-semibold"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    {locatingDeathGps ? '定位中...' : '抓取目前手機 GPS'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={deathLoc}
+                  onChange={(e) => setDeathLoc(e.target.value)}
+                  placeholder="例：聯兵一營野戰救護站遺體暫置區"
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-slate-400 mb-1">緯度 (Lat)</label>
+                  <input
+                    type="text"
+                    value={deathLat}
+                    onChange={(e) => setDeathLat(e.target.value)}
+                    placeholder="24.898650"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">經度 (Lng)</label>
+                  <input
+                    type="text"
+                    value={deathLng}
+                    onChange={(e) => setDeathLng(e.target.value)}
+                    placeholder="121.051820"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">MGRS（ATAK）</label>
+                  <input
+                    type="text"
+                    value={deathMgrs}
+                    onChange={(e) => setDeathMgrs(e.target.value)}
+                    placeholder="51RUQ 03231 54500"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                  />
+                </div>
+              </div>
+
+              {/* 遺體存證拍照／上傳（選填） */}
+              <div className="bg-rose-950/25 border border-rose-500/35 rounded-xl p-3 space-y-2">
+                <div className="font-semibold text-rose-200 flex items-center gap-1.5">
+                  <Camera className="w-3.5 h-3.5 text-rose-400" />
+                  遺體存證拍照／上傳（選填，同步至軍墓點交表）
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer">
+                    <Camera className="w-3.5 h-3.5" />
+                    即時拍照
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={(e) => {
+                        void handleDeathPhotoFile(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer">
+                    <ImagePlus className="w-3.5 h-3.5 text-sky-400" />
+                    相簿上傳
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        void handleDeathPhotoFile(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={deathPhotoRef}
+                    onChange={(e) => setDeathPhotoRef(e.target.value)}
+                    placeholder="照片編號"
+                    className="flex-1 min-w-[120px] rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                  />
+                </div>
+                {deathPhotoDataUrl && (
+                  <div className="flex items-center gap-3 pt-1">
+                    <img
+                      src={deathPhotoDataUrl}
+                      alt="預覽"
+                      className="w-24 h-16 object-cover rounded-lg border border-rose-500/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeathPhotoDataUrl(null);
+                        setDeathPhotoRef('');
+                      }}
+                      className="text-rose-300 underline"
+                    >
+                      移除照片
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">醫療死亡判定備註</label>
+                <textarea
+                  rows={2}
+                  value={deathNotes}
+                  onChange={(e) => setDeathNotes(e.target.value)}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+                />
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-slate-900 px-5 py-3.5 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busyId === deathTarget.id}
+                onClick={() => setDeathTarget(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === deathTarget.id}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {busyId === deathTarget.id ? '同步中...' : '確認宣告死亡並登載遺體位置'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

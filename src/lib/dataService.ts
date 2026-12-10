@@ -766,9 +766,13 @@ export async function markRosterMemberStatus(
       console.warn('寫入狀態歷程表失敗：', evtErr.message);
     }
 
-    // 若標記為死亡：同步寫入存證照片，若為醫務帳號則自動寫入「軍醫已確認死亡」與判定帳號
+    // 若標記為死亡：同步寫入存證照片、最新遺體座標，若為醫務帳號則自動寫入「軍醫已確認死亡」與判定帳號
     if (payload.status === 'deceased') {
       const mortuaryPatch: Record<string, unknown> = { updated_by: actor.id };
+      if (locName) mortuaryPatch.death_location = locName;
+      if (lat !== null) mortuaryPatch.death_lat = lat;
+      if (lng !== null) mortuaryPatch.death_lng = lng;
+      if (mgrs) mortuaryPatch.death_mgrs = mgrs;
       if (payload.photo_data_url || payload.photo_ref?.trim()) {
         const photoRef =
           payload.photo_ref?.trim() ||
@@ -787,7 +791,7 @@ export async function markRosterMemberStatus(
           .update(mortuaryPatch)
           .eq('roster_id', member.id);
         if (mUpdErr) {
-          console.warn('同步寫入軍墓案件照片／醫官判定失敗：', mUpdErr.message);
+          console.warn('同步寫入軍墓案件照片／位置／醫官判定失敗：', mUpdErr.message);
         }
       }
     }
