@@ -33,7 +33,7 @@ import {
   type UserProfile,
 } from '../types';
 
-const DEMO_STORE_KEY = 'unit_readiness_demo_store_v5';
+const DEMO_STORE_KEY = 'unit_readiness_demo_store_v6';
 
 export function loadDemoStore(): DemoStore {
   try {
@@ -766,20 +766,29 @@ export async function markRosterMemberStatus(
       console.warn('寫入狀態歷程表失敗：', evtErr.message);
     }
 
-    // 若標記為死亡且附帶存證照片，同步寫入自動立案之軍墓點交案件
-    if (payload.status === 'deceased' && (payload.photo_data_url || payload.photo_ref?.trim())) {
-      const photoRef = payload.photo_ref?.trim() || (payload.photo_data_url ? `FIELD-${Date.now().toString().slice(-6)}.jpg` : '');
-      const { error: photoErr } = await supabase
-        .from('mortuary_cases')
-        .update({
-          photo_recorded: true,
-          photo_ref: photoRef,
-          photo_data_url: payload.photo_data_url ?? null,
-          updated_by: actor.id,
-        })
-        .eq('roster_id', member.id);
-      if (photoErr) {
-        console.warn('同步寫入軍墓案件存證照片失敗：', photoErr.message);
+    // 若標記為死亡：同步寫入存證照片，若為醫務帳號則自動寫入「軍醫已確認死亡」與判定帳號
+    if (payload.status === 'deceased') {
+      const mortuaryPatch: Record<string, unknown> = { updated_by: actor.id };
+      if (payload.photo_data_url || payload.photo_ref?.trim()) {
+        const photoRef =
+          payload.photo_ref?.trim() ||
+          (payload.photo_data_url ? `FIELD-${Date.now().toString().slice(-6)}.jpg` : '');
+        mortuaryPatch.photo_recorded = true;
+        mortuaryPatch.photo_ref = photoRef;
+        mortuaryPatch.photo_data_url = payload.photo_data_url ?? null;
+      }
+      if (actor.is_medic) {
+        mortuaryPatch.medic_confirmed = true;
+        mortuaryPatch.medic_name = `${actor.title ? `${actor.title} ` : ''}${actorName} (${actor.email})`;
+      }
+      if (Object.keys(mortuaryPatch).length > 1) {
+        const { error: mUpdErr } = await supabase
+          .from('mortuary_cases')
+          .update(mortuaryPatch)
+          .eq('roster_id', member.id);
+        if (mUpdErr) {
+          console.warn('同步寫入軍墓案件照片／醫官判定失敗：', mUpdErr.message);
+        }
       }
     }
   } else {
@@ -863,8 +872,10 @@ export async function markRosterMemberStatus(
         photo_data_url: payload.photo_data_url ?? null,
         body_condition: 'intact',
         body_condition_notes: '',
-        medic_confirmed: false,
-        medic_name: '',
+        medic_confirmed: Boolean(actor.is_medic),
+        medic_name: actor.is_medic
+          ? `${actor.title ? `${actor.title} ` : ''}${actorName} (${actor.email})`
+          : '',
         belongings_bag_no: '',
         belongings_tag_matched: false,
         belongings_data: {
@@ -983,6 +994,7 @@ export async function updateUserPermissions(
         can_view_s1_ops: Boolean(target.can_view_s1_ops),
         can_edit_s1_ops: Boolean(target.can_edit_s1_ops),
         is_civil_carrier: Boolean(target.is_civil_carrier),
+        is_medic: Boolean(target.is_medic),
         can_manage_units: target.can_manage_units,
         can_manage_users: target.can_manage_users,
       })
@@ -1467,6 +1479,85 @@ export async function deleteReplacementRequest(
     unit_name: req.unit_name,
     summary: `刪除單號 ${req.request_no}`,
   });
+}
+
+// ============================================================================
+// 模組 7：大量傷亡批次處理 & 醫務人員死亡複核認證
+// ============================================================================
+
+export async function batchMarkRosterStatus(
+  actor: UserProfile,
+  units: Unit[],
+  entries: { member: RosterMember; status: PersonnelState }[],
+  shared: {
+    event_time: string;
+    location_name: string;
+    latitude: number | null;
+    longitude: number | null;
+    mgrs: string;
+    notes: string;
+    loss_category?: LossCategory;
+    is_key_personnel?: boolean;
+  }
+): Promise<number> {
+  const unitMap = new Map(units.map((u) => [u.id, u]));
+  let count = 0;
+  for (const { member, status } of entries) {
+    const unit = unitMap.get(member.unit_id);
+    if (!unit) continue;
+    await markRosterMemberStatus(actor, unit, member, {
+      status,
+      event_time: shared.event_time,
+      location_name: shared.location_name,
+      latitude: shared.latitude,
+      longitude: shared.longitude,
+      mgrs: shared.mgrs,
+      notes: shared.notes,
+      loss_category: shared.loss_category,
+      is_key_personnel: shared.is_key_personnel,
+    });
+    count++;
+  }
+  return count;
+}
+
+/** 醫務人員對已立案之死亡案件補行「軍醫複核確認死亡」並紀錄帳號 */
+export async function medicCertifyDeathCase(
+  actor: UserProfile,
+  unitName: string,
+  mortuaryCase: MortuaryCase
+): Promise<void> {
+  const actorName = actor.display_name || actor.email;
+  const certLabel = `${actor.title ? `${actor.title} ` : ''}${actorName} (${actor.email})`;
+  const updated: MortuaryCase = {
+    ...mortuaryCase,
+    medic_confirmed: true,
+    medic_name: certLabel,
+  };
+  await saveMortuaryCase(actor, unitName, updated);
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actorName,
+    module: 'mortuary',
+    action: '醫官死亡判定複核',
+    unit_id: mortuaryCase.unit_id,
+    unit_name: unitName,
+    summary: `單號 ${mortuaryCase.case_no}（${mortuaryCase.rank} ${mortuaryCase.person_name}）由 ${certLabel} 確認死亡`,
+  });
+}
+
+/** 大量遺體批次派車／分流／冷鏈司機整車批次簽收 */
+export async function batchSaveMortuaryCases(
+  actor: UserProfile,
+  units: Unit[],
+  cases: MortuaryCase[]
+): Promise<number> {
+  const unitMap = new Map(units.map((u) => [u.id, u]));
+  for (const c of cases) {
+    const u = unitMap.get(c.unit_id);
+    await saveMortuaryCase(actor, u?.name ?? c.unit_id, c);
+  }
+  return cases.length;
 }
 
 // ============================================================================

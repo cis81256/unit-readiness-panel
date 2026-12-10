@@ -21,8 +21,12 @@ import {
   FileCheck2,
   Camera,
   ImagePlus,
+  CheckSquare,
+  Square,
+  Users,
 } from 'lucide-react';
 import {
+  batchMarkRosterStatus,
   createRosterMember,
   deleteRosterMember,
   markRosterMemberStatus,
@@ -97,6 +101,19 @@ export function RosterModule({
   const [markPhotoRef, setMarkPhotoRef] = useState('');
   const [markPhotoDataUrl, setMarkPhotoDataUrl] = useState<string | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
+
+  // 大量傷亡多選與批次標記狀態
+  const [selectedRosterIds, setSelectedRosterIds] = useState<Set<string>>(new Set());
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchDefaultStatus, setBatchDefaultStatus] = useState<PersonnelState>('severe_injury');
+  const [batchMemberStatuses, setBatchMemberStatuses] = useState<Record<string, PersonnelState>>({});
+  const [batchLossCategory, setBatchLossCategory] = useState<LossCategory>('combat');
+  const [batchTime, setBatchTime] = useState('');
+  const [batchLocation, setBatchLocation] = useState('');
+  const [batchLat, setBatchLat] = useState('');
+  const [batchLng, setBatchLng] = useState('');
+  const [batchMgrs, setBatchMgrs] = useState('');
+  const [batchNotes, setBatchNotes] = useState('');
 
   // 新增／編輯名冊個資彈窗
   const [editingMember, setEditingMember] = useState<RosterMember | 'NEW' | null>(null);
@@ -324,6 +341,87 @@ export function RosterModule({
         type: 'err',
         text: err instanceof Error ? err.message : '處理照片失敗',
       });
+    }
+  }
+
+  function toggleSelectMember(id: string) {
+    setSelectedRosterIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAllPage() {
+    const pageIds = paginatedRoster.map((m) => m.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedRosterIds.has(id));
+    setSelectedRosterIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  }
+
+  function openBatchMarkModal() {
+    const targets = scopedRoster.filter((m) => selectedRosterIds.has(m.id));
+    if (targets.length === 0) return;
+    const initMap: Record<string, PersonnelState> = {};
+    targets.forEach((m) => {
+      initMap[m.id] = batchDefaultStatus;
+    });
+    setBatchMemberStatuses(initMap);
+    setBatchTime(toLocalDatetimeInput());
+    setBatchLocation('');
+    setBatchLat('');
+    setBatchLng('');
+    setBatchMgrs('');
+    setBatchNotes('');
+    setBatchLossCategory('combat');
+    setBatchModalOpen(true);
+  }
+
+  async function handleSubmitBatchMark(e: FormEvent) {
+    e.preventDefault();
+    const targets = scopedRoster.filter((m) => selectedRosterIds.has(m.id));
+    if (targets.length === 0) return;
+    const parsedLat = batchLat.trim() === '' ? null : Number(batchLat.trim());
+    const parsedLng = batchLng.trim() === '' ? null : Number(batchLng.trim());
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const isoTime = batchTime ? new Date(batchTime).toISOString() : new Date().toISOString();
+      const entries = targets.map((member) => ({
+        member,
+        status: batchMemberStatuses[member.id] ?? batchDefaultStatus,
+      }));
+      const count = await batchMarkRosterStatus(profile, bundle.units, entries, {
+        event_time: isoTime,
+        location_name: batchLocation,
+        latitude: parsedLat !== null && Number.isFinite(parsedLat) ? parsedLat : null,
+        longitude: parsedLng !== null && Number.isFinite(parsedLng) ? parsedLng : null,
+        mgrs: batchMgrs,
+        notes: batchNotes,
+        loss_category: batchLossCategory,
+      });
+      await onChanged();
+      setBatchModalOpen(false);
+      setSelectedRosterIds(new Set());
+      setFeedback({
+        type: 'ok',
+        text: `已完成 ${count} 員大量傷亡批次狀態標記，並自動同步各單位現員戰力與軍墓立案`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : '批次標記失敗',
+      });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -657,6 +755,33 @@ export function RosterModule({
       {/* 頁籤 1：名冊總表 */}
       {subTab === 'list' ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+          {/* 大量傷亡多選批次操作工具列 */}
+          {canMarkStatusGlobal && selectedRosterIds.size > 0 && (
+            <div className="px-4 py-3 bg-rose-950/35 border-b border-rose-500/35 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-rose-200 font-semibold flex items-center gap-2">
+                <Users className="w-4 h-4 text-rose-400" />
+                已勾選 <strong className="text-white text-sm">{selectedRosterIds.size}</strong> 員（大量傷亡批次處理模式）
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openBatchMarkModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  批次標記狀態 ({selectedRosterIds.size} 員)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRosterIds(new Set())}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs"
+                >
+                  取消全選
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* 手機版名冊卡片（徹底消除窄螢幕中文直排與右側截斷） */}
           <div className="md:hidden divide-y divide-slate-800/80">
             {filteredRoster.length === 0 ? (
@@ -686,6 +811,20 @@ export function RosterModule({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center flex-wrap gap-1.5">
+                          {rowCanMark && (
+                            <button
+                              type="button"
+                              onClick={() => toggleSelectMember(m.id)}
+                              className="text-slate-400 hover:text-sky-300 mr-0.5"
+                              title="勾選加入批次標記"
+                            >
+                              {selectedRosterIds.has(m.id) ? (
+                                <CheckSquare className="w-4 h-4 text-rose-400" />
+                              ) : (
+                                <Square className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
                           <span className="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 border border-slate-700 whitespace-nowrap shrink-0">
                             {m.rank || '—'}
                           </span>
@@ -843,6 +982,23 @@ export function RosterModule({
             <table className="w-full min-w-[1020px] text-sm text-left">
               <thead className="bg-slate-950/80 text-xs text-slate-400 border-b border-slate-800 whitespace-nowrap">
                 <tr>
+                  {canMarkStatusGlobal && (
+                    <th className="px-3 py-3.5 w-10 text-center">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllPage}
+                        className="text-slate-400 hover:text-white"
+                        title="全選／取消全選本頁"
+                      >
+                        {paginatedRoster.length > 0 &&
+                        paginatedRoster.every((m) => selectedRosterIds.has(m.id)) ? (
+                          <CheckSquare className="w-4 h-4 text-rose-400 mx-auto" />
+                        ) : (
+                          <Square className="w-4 h-4 mx-auto" />
+                        )}
+                      </button>
+                    </th>
+                  )}
                   <th className="px-4 py-3.5 font-medium">單位階層</th>
                   <th className="px-4 py-3.5 font-medium">階級／職務／姓名</th>
                   <th className="px-4 py-3.5 font-medium">專長與個人資料</th>
@@ -877,6 +1033,23 @@ export function RosterModule({
 
                     return (
                       <tr key={m.id} className="hover:bg-slate-800/40 transition align-top">
+                        {canMarkStatusGlobal && (
+                          <td className="px-3 py-3.5 text-center">
+                            {rowCanMark ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleSelectMember(m.id)}
+                                className="text-slate-400 hover:text-white mt-0.5"
+                              >
+                                {selectedRosterIds.has(m.id) ? (
+                                  <CheckSquare className="w-4 h-4 text-rose-400 mx-auto" />
+                                ) : (
+                                  <Square className="w-4 h-4 mx-auto" />
+                                )}
+                              </button>
+                            ) : null}
+                          </td>
+                        )}
                         <td className="px-4 py-3.5 min-w-[160px] max-w-[220px]">
                           <div className="text-xs font-medium text-slate-200 leading-snug">
                             {unitPath}
@@ -1724,6 +1897,208 @@ export function RosterModule({
               >
                 <Save className="w-3.5 h-3.5" />
                 {busy ? '儲存中...' : '儲存名冊人員'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 彈窗 3：大量傷亡批次標記狀態（支援同事件不同傷勢微調） */}
+      {/* ================================================================= */}
+      {batchModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
+          <form
+            onSubmit={handleSubmitBatchMark}
+            className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-slate-900 border border-rose-500/50 rounded-2xl shadow-2xl"
+          >
+            <div className="sticky top-0 bg-slate-900 px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-rose-400" />
+                  大量傷亡批次狀態標記（共 {selectedRosterIds.size} 員）
+                </h2>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  可一次套用共用事件時間與座標，並於下方針對個別人員微調輕傷／重傷／死亡／失蹤／被俘
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {/* 一鍵套用全部狀態 */}
+              <div className="space-y-2">
+                <div className="font-semibold text-slate-300">一鍵套用全部人員預設狀態</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {PERSONNEL_STATES.map((st) => (
+                    <button
+                      key={st.key}
+                      type="button"
+                      onClick={() => {
+                        setBatchDefaultStatus(st.key);
+                        const next: Record<string, PersonnelState> = {};
+                        selectedRosterIds.forEach((id) => {
+                          next[id] = st.key;
+                        });
+                        setBatchMemberStatuses(next);
+                      }}
+                      className={`px-3 py-1.5 rounded-xl border font-semibold transition ${
+                        batchDefaultStatus === st.key
+                          ? st.badgeClass
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      全設為「{st.label}」
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 損耗類別與時間地點 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+                <div>
+                  <label className="block text-slate-400 mb-1">損耗類別</label>
+                  <select
+                    value={batchLossCategory}
+                    onChange={(e) => setBatchLossCategory(e.target.value as LossCategory)}
+                    style={{ colorScheme: 'dark' }}
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                  >
+                    {LOSS_CATEGORIES.map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">事件時間</label>
+                  <input
+                    type="datetime-local"
+                    value={batchTime}
+                    onChange={(e) => setBatchTime(e.target.value)}
+                    style={{ colorScheme: 'dark' }}
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-400 mb-1">共同事件地點</label>
+                  <input
+                    type="text"
+                    value={batchLocation}
+                    onChange={(e) => setBatchLocation(e.target.value)}
+                    placeholder="例：戰車一連北側集結區（遭敵砲火覆蓋）"
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">緯度 / 經度（選填）</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={batchLat}
+                      onChange={(e) => setBatchLat(e.target.value)}
+                      placeholder="24.89865"
+                      className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 font-mono text-white"
+                    />
+                    <input
+                      type="text"
+                      value={batchLng}
+                      onChange={(e) => setBatchLng(e.target.value)}
+                      placeholder="121.05182"
+                      className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1.5 font-mono text-white"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">MGRS 座標（選填）</label>
+                  <input
+                    type="text"
+                    value={batchMgrs}
+                    onChange={(e) => setBatchMgrs(e.target.value)}
+                    placeholder="51RUQ 03231 54500"
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-400 mb-1">共同狀況附記</label>
+                  <input
+                    type="text"
+                    value={batchNotes}
+                    onChange={(e) => setBatchNotes(e.target.value)}
+                    placeholder="例：1340 遭敵砲擊波及，已就地分傷並通報救護站與旅指揮所"
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
+                  />
+                </div>
+              </div>
+
+              {/* 個別人員狀態微調清單 */}
+              <div className="space-y-1.5">
+                <div className="font-semibold text-slate-300">個別人員狀態微調</div>
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-800 border border-slate-800 rounded-xl bg-slate-950/60">
+                  {scopedRoster
+                    .filter((m) => selectedRosterIds.has(m.id))
+                    .map((m) => {
+                      const curSt = batchMemberStatuses[m.id] ?? batchDefaultStatus;
+                      return (
+                        <div
+                          key={m.id}
+                          className="px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div>
+                            <span className="font-bold text-white">
+                              {m.rank} {m.full_name}
+                            </span>{' '}
+                            <span className="text-slate-400">
+                              （{m.duty_title || '—'} · 血型 {m.blood_type || '未知'}）
+                            </span>
+                          </div>
+                          <select
+                            value={curSt}
+                            onChange={(e) =>
+                              setBatchMemberStatuses((prev) => ({
+                                ...prev,
+                                [m.id]: e.target.value as PersonnelState,
+                              }))
+                            }
+                            style={{ colorScheme: 'dark' }}
+                            className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-white"
+                          >
+                            {PERSONNEL_STATES.map((st) => (
+                              <option key={st.key} value={st.key}>
+                                {st.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-slate-900 px-5 py-3.5 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setBatchModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {busy ? '批次同步中...' : `確認批次同步（${selectedRosterIds.size} 員）`}
               </button>
             </div>
           </form>

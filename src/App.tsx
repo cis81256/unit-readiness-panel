@@ -14,6 +14,7 @@ import { LoginPage } from './components/LoginPage';
 import { PendingApproval } from './components/PendingApproval';
 import { Layout } from './components/Layout';
 import { OverviewDashboard } from './components/OverviewDashboard';
+import { MedicTriageModule } from './components/MedicTriageModule';
 import { S1OpsModule } from './components/S1OpsModule';
 import { RosterModule } from './components/RosterModule';
 import { MortuaryModule } from './components/MortuaryModule';
@@ -28,6 +29,7 @@ import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   buildUnitTreeList,
   calcPercent,
+  canEditModule,
   canManageUnits,
   canManageUsers,
   canViewModule,
@@ -40,6 +42,9 @@ import type { DashboardBundle, MortuaryCase, NavTab, UserProfile } from './types
 function getFirstAllowedTab(profile: UserProfile): NavTab | null {
   if (profile.is_civil_carrier) {
     return canViewModule(profile, 'mortuary') ? 'mortuary' : null;
+  }
+  if (profile.is_medic) {
+    return 'medic_triage';
   }
   if (
     canViewModule(profile, 'manning') ||
@@ -69,6 +74,11 @@ function isTabAllowed(profile: UserProfile, tab: NavTab): boolean {
         canViewModule(profile, 'roster') ||
         canViewModule(profile, 'mortuary') ||
         canViewModule(profile, 's1_ops')
+      );
+    case 'medic_triage':
+      return Boolean(
+        !profile.is_civil_carrier &&
+          (profile.is_medic || profile.role === 'admin' || canEditModule(profile, 'personnel'))
       );
     case 's1_ops':
       return canViewModule(profile, 's1_ops');
@@ -351,7 +361,11 @@ function AuthenticatedWorkspace() {
               <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-rose-500/25 border border-rose-500/50 text-rose-300 animate-pulse">
                 <BellRing className="w-4 h-4" />
               </span>
-              <span>緊急通報：前線新增陣亡人員並自動立案（{newDeathAlerts.length} 筆）</span>
+              <span>
+                {newDeathAlerts.length >= 3
+                  ? `大量傷亡緊急通報：前線批次新增 ${newDeathAlerts.length} 筆陣亡立案（已合併顯示）`
+                  : `緊急通報：前線新增陣亡人員並自動立案（${newDeathAlerts.length} 筆）`}
+              </span>
             </div>
             <button
               type="button"
@@ -427,6 +441,15 @@ function AuthenticatedWorkspace() {
               onToggleAnomalyOnly={() => setOverviewAnomalyOnly((v) => !v)}
               treeCollapsed={overviewTreeCollapsed}
               onToggleTreeCollapsed={() => setOverviewTreeCollapsed((v) => !v)}
+            />
+          )}
+
+          {activeTab === 'medic_triage' && isTabAllowed(profile, 'medic_triage') && (
+            <MedicTriageModule
+              profile={profile}
+              bundle={bundle}
+              selectedUnitId={selectedUnitId}
+              onChanged={loadData}
             />
           )}
 

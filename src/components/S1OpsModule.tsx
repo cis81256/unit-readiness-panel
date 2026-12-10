@@ -627,14 +627,37 @@ export function S1OpsModule({
             </div>
 
             {canEdit && (
-              <button
-                type="button"
-                onClick={handleAutoBuildDailyReport}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition shrink-0"
-              >
-                <Sparkles className="w-4 h-4" />
-                一鍵自動結算日報表
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleAutoBuildDailyReport}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  一鍵自動結算日報表
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleAutoBuildDailyReport();
+                    setEditingReport((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            report_no: makeRocNo('EMR', bundle.dailyCombatReports.length + 1),
+                            doc_number: `緊急兵力報字第${makeRocNo('EMR', bundle.dailyCombatReports.length + 1)}號`,
+                            summary_notes:
+                              '【緊急兵力報告 — 依據《陸軍人事教範》6-77 條】單位遭受重大打擊或短時間大量傷亡，立即呈報戰力現況並啟動緊急兵員補充與醫療後送機制。',
+                          }
+                        : prev
+                    );
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/45 text-rose-200 text-xs font-semibold transition"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  緊急兵力報告
+                </button>
+              </div>
             )}
           </div>
 

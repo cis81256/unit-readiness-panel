@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
+  Stethoscope,
   FileSpreadsheet,
   UserSquare2,
   FileCheck2,
@@ -18,7 +19,7 @@ import {
   Filter,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { buildUnitTreeList, canManageUnits, canManageUsers, canViewModule } from '../lib/format';
+import { buildUnitTreeList, canEditModule, canManageUnits, canManageUsers, canViewModule } from '../lib/format';
 import type { NavTab, Unit } from '../types';
 
 interface LayoutProps {
@@ -50,12 +51,15 @@ export function Layout({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isCivilCarrier = Boolean(profile?.is_civil_carrier);
+  const isMedic = Boolean(profile?.is_medic);
   const showManning = !isCivilCarrier && canViewModule(profile, 'manning');
   const showPersonnel = !isCivilCarrier && canViewModule(profile, 'personnel');
   const showEquipment = !isCivilCarrier && canViewModule(profile, 'equipment');
   const showRoster = !isCivilCarrier && canViewModule(profile, 'roster');
   const showMortuary = canViewModule(profile, 'mortuary');
   const showS1Ops = !isCivilCarrier && canViewModule(profile, 's1_ops');
+  const showMedicTriage =
+    !isCivilCarrier && (isMedic || profile?.role === 'admin' || canEditModule(profile, 'personnel'));
   const showUsersAdmin = !isCivilCarrier && canManageUsers(profile);
   const showUnitsAdmin = !isCivilCarrier && canManageUnits(profile);
 
@@ -82,7 +86,14 @@ export function Layout({
       icon: <LayoutDashboard className="w-4 h-4" />,
       visible:
         !isCivilCarrier &&
+        !isMedic &&
         (showManning || showPersonnel || showEquipment || showRoster || showMortuary || showS1Ops),
+    },
+    {
+      id: 'medic_triage',
+      label: '野戰檢傷判定',
+      icon: <Stethoscope className="w-4 h-4" />,
+      visible: showMedicTriage,
     },
     {
       id: 's1_ops',
@@ -254,7 +265,9 @@ export function Layout({
                 ? '管理員'
                 : isCivilCarrier
                   ? '民間承運'
-                  : '一般權限'}
+                  : isMedic
+                    ? '醫務檢傷'
+                    : '一般權限'}
             </span>
           </div>
           {profile?.title && (
@@ -278,6 +291,7 @@ export function Layout({
   const showUnitSelector =
     !isCivilCarrier &&
     (activeTab === 'overview' ||
+      activeTab === 'medic_triage' ||
       activeTab === 's1_ops' ||
       activeTab === 'roster' ||
       activeTab === 'mortuary' ||

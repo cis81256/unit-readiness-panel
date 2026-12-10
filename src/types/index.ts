@@ -133,6 +133,7 @@ export type ModuleKey = 'manning' | 'personnel' | 'equipment' | 'roster' | 'mort
 
 export type NavTab =
   | 'overview'
+  | 'medic_triage'
   | 's1_ops'
   | 'roster'
   | 'mortuary'
@@ -177,6 +178,7 @@ export interface UserProfile {
   can_view_s1_ops?: boolean;
   can_edit_s1_ops?: boolean;
   is_civil_carrier?: boolean;
+  is_medic?: boolean;
   can_manage_units: boolean;
   can_manage_users: boolean;
   created_at: string;

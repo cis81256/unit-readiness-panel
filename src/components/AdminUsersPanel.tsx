@@ -51,9 +51,33 @@ export function AdminUsersPanel({
     void loadUsers();
   }, [loadUsers]);
 
-  function applyPreset(preset: 'readonly' | 's1' | 's4' | 'carrier' | 'admin') {
+  function applyPreset(preset: 'readonly' | 's1' | 's4' | 'carrier' | 'medic' | 'admin') {
     setEditing((prev) => {
       if (!prev) return prev;
+      if (preset === 'medic') {
+        return {
+          ...prev,
+          role: 'member',
+          is_active: true,
+          all_units: true,
+          can_view_manning: false,
+          can_edit_manning: false,
+          can_view_personnel: true,
+          can_edit_personnel: true,
+          can_view_equipment: false,
+          can_edit_equipment: false,
+          can_view_roster: true,
+          can_edit_roster: false,
+          can_view_mortuary: true,
+          can_edit_mortuary: true,
+          can_view_s1_ops: false,
+          can_edit_s1_ops: false,
+          is_civil_carrier: false,
+          is_medic: true,
+          can_manage_units: false,
+          can_manage_users: false,
+        };
+      }
       if (preset === 'carrier') {
         return {
           ...prev,
@@ -383,6 +407,7 @@ export function AdminUsersPanel({
                               can_view_s1_ops: Boolean(u.can_view_s1_ops),
                               can_edit_s1_ops: Boolean(u.can_edit_s1_ops),
                               is_civil_carrier: Boolean(u.is_civil_carrier),
+                              is_medic: Boolean(u.is_medic),
                               allowed_unit_ids: [...u.allowed_unit_ids],
                             });
                           }}
@@ -510,6 +535,37 @@ export function AdminUsersPanel({
                     className="w-5 h-5 accent-sky-500 rounded"
                   />
                 </label>
+
+                <label className="sm:col-span-2 flex items-center justify-between gap-3 pt-2 border-t border-slate-800/80 cursor-pointer">
+                  <div>
+                    <div className="text-sm font-medium text-emerald-300">醫務人員／軍醫檢傷判定模式</div>
+                    <div className="text-xs text-slate-400">
+                      啟用後開放全旅人員極速檢傷（存活／輕傷／重傷／死亡），死亡判定自動寫入軍墓點交表與操作帳號紀錄
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editing.is_medic)}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        is_medic: e.target.checked,
+                        ...(e.target.checked
+                          ? {
+                              all_units: true,
+                              is_civil_carrier: false,
+                              can_view_roster: true,
+                              can_view_personnel: true,
+                              can_edit_personnel: true,
+                              can_view_mortuary: true,
+                              can_edit_mortuary: true,
+                            }
+                          : {}),
+                      })
+                    }
+                    className="w-5 h-5 accent-emerald-500 rounded"
+                  />
+                </label>
               </div>
 
               {/* 快速權限範本 */}
@@ -543,6 +599,13 @@ export function AdminUsersPanel({
                     className="text-xs px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40"
                   >
                     冷鏈承運商（軍民隔離視圖）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPreset('medic')}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40"
+                  >
+                    醫務人員／軍醫（全旅檢傷）
                   </button>
                   <button
                     type="button"

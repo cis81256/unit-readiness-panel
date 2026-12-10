@@ -23,8 +23,11 @@ import {
   Lock,
   Navigation,
   Eye,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import {
+  batchSaveMortuaryCases,
   saveMortuaryCase,
   toggleColdChainSurveyed,
   updateHandoverPointStatus,
@@ -243,6 +246,91 @@ function printAnnex2Sheet(c: MortuaryCase, unitFullPath: string) {
   win.document.close();
 }
 
+/** 大量遺體整車批次點交清冊（A4 橫式標楷體・一式三聯，供整車一次三方簽收） */
+function printBatchManifestSheet(cases: MortuaryCase[], units: DashboardBundle['units']) {
+  if (cases.length === 0) return;
+  const first = cases[0];
+  const rowsHtml = cases
+    .map(
+      (c, idx) => `<tr>
+      <td style="text-align:center;">${idx + 1}</td>
+      <td style="font-family:monospace;">${escapeHtml(c.case_no)}</td>
+      <td><strong>${escapeHtml(c.rank)} ${escapeHtml(c.person_name)}</strong></td>
+      <td>${escapeHtml(getUnitFullPath(units, c.unit_id))}</td>
+      <td style="text-align:center;">${escapeHtml(c.service_no || '—')}</td>
+      <td style="font-family:monospace;">${escapeHtml(c.belongings_bag_no || '待補')}</td>
+      <td style="text-align:center;">${chk(c.medic_confirmed)}</td>
+      <td style="text-align:center;">${chk(c.body_bag_sealed && c.external_disinfected)}</td>
+      <td style="text-align:center;">☐</td>
+    </tr>`
+    )
+    .join('');
+
+  const html = `<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8" />
+<title>整車遺體與遺物批次點交清冊（共 ${cases.length} 具）</title>
+<style>
+  @page { size: A4 landscape; margin: 1.0cm 1.2cm; }
+  * { box-sizing: border-box; }
+  body { font-family: "DFKai-SB", "BiauKai", "標楷體", serif; color: #000; background: #fff; margin: 0; font-size: 9.8pt; line-height: 1.32; }
+  .toolbar { text-align: right; margin: 8px 0; font-family: sans-serif; }
+  .toolbar button { padding: 6px 14px; font-size: 13px; cursor: pointer; background: #0284c7; color: #fff; border: 0; border-radius: 6px; }
+  @media print { .toolbar { display: none; } }
+  h1 { text-align: center; font-size: 15pt; margin: 2px 0 4px; letter-spacing: 1px; }
+  .desc { text-align: center; font-size: 9pt; margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; border: 1.5px solid #000; }
+  th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: middle; }
+  th { background: #eef2f7; font-weight: bold; text-align: center; }
+  .sig-cell { vertical-align: top; height: 92px; }
+</style></head><body>
+  <div class="toolbar"><button onclick="window.print()">列印／另存 PDF（A4 橫式整車清冊）</button></div>
+  <h1>旅級軍民交接點「整車遺體與遺物批次點交清冊」</h1>
+  <div class="desc"><strong>【一式三聯】</strong>第一聯：旅人事科存查 ｜ 第二聯：隨車移交地方民政／後備 ｜ 第三聯：冷鏈承運商留存　（本車合計：<strong>${cases.length} 具</strong>）</div>
+  <table style="margin-bottom:6px;">
+    <tr>
+      <td><strong>軍民交接點：</strong>${escapeHtml(first.handover_point_label || '尚未指定')}</td>
+      <td><strong>後送目的地（甲類／乙-1類）：</strong>${escapeHtml(first.destination_facility_name || '尚未指定')}</td>
+      <td><strong>承運車牌／駕駛：</strong>${escapeHtml(first.carrier_plate || '______')} ／ ${escapeHtml(first.carrier_driver || '______')}</td>
+      <td><strong>車廂溫度：</strong>${first.cabin_temp_c !== null ? `${escapeHtml(first.cabin_temp_c)} °C` : '____ °C'}　${chk(first.generator_ok)} 獨立發電　${chk(first.no_food_med_mixing)} 未混裝</td>
+    </tr>
+  </table>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:4%">序</th>
+        <th style="width:14%">點交單號</th>
+        <th style="width:12%">級職姓名</th>
+        <th style="width:22%">原建制單位</th>
+        <th style="width:10%">兵籍代號</th>
+        <th style="width:14%">遺物防水袋編號</th>
+        <th style="width:7%">軍醫判定</th>
+        <th style="width:8%">裝袋消毒</th>
+        <th style="width:9%">現場核對</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <table style="margin-top:6px;">
+    <tr>
+      <th style="width:33.3%">移交單位（旅級交接點點交官）</th>
+      <th style="width:33.3%">承運單位（民間物動冷凍車駕駛）</th>
+      <th style="width:33.4%">接收單位（縣市民政／殯儀館）</th>
+    </tr>
+    <tr>
+      <td class="sig-cell">點交官：${escapeHtml(first.handover_officer_name || '')}<br/><br/>簽章：__________________<br/>時間：${escapeHtml(formatDateTime(first.handover_signed_at))}</td>
+      <td class="sig-cell">駕駛：${escapeHtml(first.carrier_signer_name || first.carrier_driver || '')}<br/><br/>簽章：__________________<br/>時間：${escapeHtml(formatDateTime(first.carrier_signed_at))}</td>
+      <td class="sig-cell">接收人：${escapeHtml(first.receiver_signer_name || '')}<br/><br/>簽章：__________________<br/>時間：${escapeHtml(formatDateTime(first.receiver_signed_at))}</td>
+    </tr>
+  </table>
+</body></html>`;
+
+  const win = window.open('', '_blank', 'width=1160,height=800');
+  if (!win) return;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
+
 export function MortuaryModule({
   profile,
   bundle,
@@ -254,6 +342,17 @@ export function MortuaryModule({
   const [editingCase, setEditingCase] = useState<MortuaryCase | null>(null);
   const [carrierSignCase, setCarrierSignCase] = useState<MortuaryCase | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<{ title: string; url: string; ref: string } | null>(null);
+  // 大量遺體多選與批次派車／司機整車批次簽收
+  const [selectedCaseIds, setSelectedCaseIds] = useState<Set<string>>(new Set());
+  const [batchDispatchOpen, setBatchDispatchOpen] = useState(false);
+  const [batchHpId, setBatchHpId] = useState('');
+  const [batchFacId, setBatchFacId] = useState('');
+  const [batchStage, setBatchStage] = useState<MortuaryStage>('handover_point');
+  const [batchPlate, setBatchPlate] = useState('');
+  const [batchDriver, setBatchDriver] = useState('');
+  const [batchPhone, setBatchPhone] = useState('');
+  const [batchTemp, setBatchTemp] = useState('-18');
+  const [carrierBatchOpen, setCarrierBatchOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -445,6 +544,99 @@ export function MortuaryModule({
     }
   }
 
+  function toggleSelectCase(id: string) {
+    setSelectedCaseIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleBatchDispatchSubmit(e: FormEvent) {
+    e.preventDefault();
+    const targets = scopedCases.filter((c) => selectedCaseIds.has(c.id));
+    if (targets.length === 0) return;
+
+    const fac = bundle.mortuaryFacilities.find((f) => f.id === batchFacId);
+    if (fac && !fac.allow_cold_chain_dropoff) {
+      setFeedback({
+        type: 'err',
+        text: `防呆攔截：「${fac.name}」為乙-2 類僅納骨場地，嚴禁設為批次卸載目的地！`,
+      });
+      return;
+    }
+
+    const hp = bundle.mortuaryHandoverPoints.find((h) => h.id === batchHpId);
+    const parsedTemp = batchTemp.trim() === '' ? null : Number(batchTemp);
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const updatedList: MortuaryCase[] = targets.map((c) => ({
+        ...c,
+        stage: batchStage,
+        ...(hp ? { handover_point_id: hp.id, handover_point_label: `${hp.code} ${hp.name}` } : {}),
+        ...(fac ? { destination_facility_id: fac.id, destination_facility_name: fac.name } : {}),
+        ...(batchPlate.trim() ? { carrier_plate: batchPlate.trim() } : {}),
+        ...(batchDriver.trim() ? { carrier_driver: batchDriver.trim() } : {}),
+        ...(batchPhone.trim() ? { carrier_phone: batchPhone.trim() } : {}),
+        ...(parsedTemp !== null && Number.isFinite(parsedTemp) ? { cabin_temp_c: parsedTemp } : {}),
+        generator_ok: batchPlate.trim() ? true : c.generator_ok,
+        no_food_med_mixing: batchPlate.trim() ? true : c.no_food_med_mixing,
+      }));
+      const cnt = await batchSaveMortuaryCases(profile, bundle.units, updatedList);
+      await onChanged();
+      setBatchDispatchOpen(false);
+      setSelectedCaseIds(new Set());
+      setFeedback({
+        type: 'ok',
+        text: `已完成 ${cnt} 筆軍墓案件批次派車與分流設定${fac ? `（目的地：${fac.name}）` : ''}`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : '批次派工失敗' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCarrierBatchSignSubmit(e: FormEvent) {
+    e.preventDefault();
+    const targets = scopedCases.filter((c) => selectedCaseIds.has(c.id));
+    if (targets.length === 0) return;
+    const parsedTemp = batchTemp.trim() === '' ? -18 : Number(batchTemp);
+    const now = new Date().toISOString();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const updatedList: MortuaryCase[] = targets.map((c) => ({
+        ...c,
+        carrier_plate: batchPlate.trim() || c.carrier_plate,
+        carrier_driver: batchDriver.trim() || profile.display_name || c.carrier_driver,
+        carrier_signer_name: batchDriver.trim() || profile.display_name || c.carrier_signer_name,
+        carrier_phone: batchPhone.trim() || c.carrier_phone,
+        cabin_temp_c: Number.isFinite(parsedTemp) ? parsedTemp : -18,
+        generator_ok: true,
+        no_food_med_mixing: true,
+        carrier_signed_at: now,
+        stage:
+          c.stage === 'handover_point' || c.stage === 'frontline' ? 'in_transit' : c.stage,
+      }));
+      const cnt = await batchSaveMortuaryCases(profile, bundle.units, updatedList);
+      await onChanged();
+      setCarrierBatchOpen(false);
+      setSelectedCaseIds(new Set());
+      setFeedback({
+        type: 'ok',
+        text: `已完成整車 ${cnt} 筆遺體批次簽收並啟運後送（車牌：${batchPlate || '未填'}）`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : '整車簽收失敗' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleCarrierSignSubmit(e: FormEvent) {
     e.preventDefault();
     if (!carrierSignCase) return;
@@ -527,6 +719,45 @@ export function MortuaryModule({
           </div>
         ) : (
           <div className="space-y-3">
+            {canEdit && carrierCases.length > 1 && (
+              <div className="bg-slate-900 border border-sky-500/35 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-slate-300">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allSel = carrierCases.every((c) => selectedCaseIds.has(c.id));
+                      setSelectedCaseIds(allSel ? new Set() : new Set(carrierCases.map((c) => c.id)));
+                    }}
+                    className="inline-flex items-center gap-1.5 text-sky-300 font-semibold"
+                  >
+                    {carrierCases.every((c) => selectedCaseIds.has(c.id)) ? (
+                      <CheckSquare className="w-4 h-4" />
+                    ) : (
+                      <Square className="w-4 h-4" />
+                    )}
+                    全選本頁待運 ({carrierCases.length} 筆)
+                  </button>
+                  {selectedCaseIds.size > 0 && (
+                    <span className="text-emerald-300">已選 {selectedCaseIds.size} 筆</span>
+                  )}
+                </div>
+                {selectedCaseIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBatchDriver(profile.display_name || '');
+                      setBatchTemp('-18');
+                      setCarrierBatchOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold"
+                  >
+                    <Truck className="w-3.5 h-3.5" />
+                    整車批次簽收並啟運 ({selectedCaseIds.size} 筆)
+                  </button>
+                )}
+              </div>
+            )}
+
             {carrierCases.map((c) => {
               const stageMeta = getMortuaryStageMeta(c.stage);
               const hp = bundle.mortuaryHandoverPoints.find((h) => h.id === c.handover_point_id);
@@ -544,6 +775,20 @@ export function MortuaryModule({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectCase(c.id)}
+                          className="text-slate-400 hover:text-sky-300"
+                          title="勾選整車批次簽收"
+                        >
+                          {selectedCaseIds.has(c.id) ? (
+                            <CheckSquare className="w-4 h-4 text-sky-400" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
+                      )}
                       <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-slate-800 text-sky-300 border border-slate-700 font-semibold">
                         點交單號：{c.case_no}
                       </span>
@@ -776,6 +1021,100 @@ export function MortuaryModule({
             </form>
           </div>
         )}
+        {/* 司機整車批次簽收彈窗 */}
+        {carrierBatchOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
+            <form
+              onSubmit={handleCarrierBatchSignSubmit}
+              className="w-full max-w-lg bg-slate-900 border border-sky-500/50 rounded-2xl shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-white">
+                    整車批次承運簽收（共 {selectedCaseIds.size} 筆）
+                  </h2>
+                  <div className="text-xs text-slate-400 mt-0.5">
+                    核對全部封袋編號與車廂溫控後，一鍵同步全車狀態為「冷鏈後送運送中」
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCarrierBatchOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-300 mb-1">承運冷凍車牌 *</label>
+                    <input
+                      type="text"
+                      required
+                      value={batchPlate}
+                      onChange={(e) => setBatchPlate(e.target.value)}
+                      placeholder="例：KLC-8821"
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 mb-1">車廂溫度 (°C) *</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      required
+                      value={batchTemp}
+                      onChange={(e) => setBatchTemp(e.target.value)}
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 mb-1">駕駛／簽收人姓名 *</label>
+                    <input
+                      type="text"
+                      required
+                      value={batchDriver}
+                      onChange={(e) => setBatchDriver(e.target.value)}
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 mb-1">聯絡電話</label>
+                    <input
+                      type="text"
+                      value={batchPhone}
+                      onChange={(e) => setBatchPhone(e.target.value)}
+                      placeholder="0912-345-678"
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                    />
+                  </div>
+                </div>
+                <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 text-emerald-300">
+                  ✓ 確認本車獨立發電正常、未與糧水衛材混裝，並已核對車上 {selectedCaseIds.size} 具外部與遺物封袋編號無誤。
+                </div>
+              </div>
+              <div className="px-5 py-3.5 bg-slate-950/80 border-t border-slate-800 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setCarrierBatchOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {busy ? '批次簽收中...' : `確認整車簽收（${selectedCaseIds.size} 筆）`}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     );
   }
@@ -992,6 +1331,60 @@ export function MortuaryModule({
       {/* ================================================================= */}
       {subTab === 'cases' && (
         <div className="space-y-3 sm:space-y-4">
+          {/* 大量遺體批次派車與整車點交清冊工具列 */}
+          {scopedCases.length > 0 && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allSel = scopedCases.every((c) => selectedCaseIds.has(c.id));
+                    setSelectedCaseIds(allSel ? new Set() : new Set(scopedCases.map((c) => c.id)));
+                  }}
+                  className="inline-flex items-center gap-1.5 text-sky-300 hover:text-sky-200 font-semibold"
+                >
+                  {scopedCases.length > 0 && scopedCases.every((c) => selectedCaseIds.has(c.id)) ? (
+                    <CheckSquare className="w-4 h-4" />
+                  ) : (
+                    <Square className="w-4 h-4" />
+                  )}
+                  全選案件（{scopedCases.length}）
+                </button>
+                <span className="text-slate-400">
+                  已勾選 <strong className="text-white">{selectedCaseIds.size}</strong> 筆（支援大量遺體整車批次派工與清冊列印）
+                </span>
+              </div>
+
+              {selectedCaseIds.size > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => setBatchDispatchOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold"
+                    >
+                      <Truck className="w-3.5 h-3.5" />
+                      批次派車與分流 ({selectedCaseIds.size})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printBatchManifestSheet(
+                        scopedCases.filter((c) => selectedCaseIds.has(c.id)),
+                        bundle.units
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 font-semibold"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    列印整車批次點交清冊 (A4)
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {scopedCases.length === 0 ? (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 sm:p-10 text-center space-y-2">
               <div className="text-sm font-medium text-slate-300">目前此單位範圍內無軍墓勤務案件</div>
@@ -1061,6 +1454,18 @@ export function MortuaryModule({
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3">
                     <div className="space-y-0.5 sm:space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectCase(c.id)}
+                          className="text-slate-400 hover:text-sky-300"
+                          title="勾選加入批次派車／整車清冊"
+                        >
+                          {selectedCaseIds.has(c.id) ? (
+                            <CheckSquare className="w-4 h-4 text-sky-400" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
                         <span className="font-mono text-[11px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-800 text-sky-300 border border-slate-700 whitespace-nowrap">
                           {c.case_no}
                         </span>
@@ -2216,6 +2621,172 @@ export function MortuaryModule({
               >
                 <Save className="w-3.5 h-3.5" />
                 {busy ? '儲存中...' : '儲存點交檢核資料'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 大量遺體批次派車與冰櫃量能防呆彈窗 */}
+      {batchDispatchOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
+          <form
+            onSubmit={handleBatchDispatchSubmit}
+            className="w-full max-w-xl bg-slate-900 border border-sky-500/50 rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-sky-400" />
+                  大量遺體整車批次派工與分流（共 {selectedCaseIds.size} 筆）
+                </h2>
+                <div className="text-xs text-slate-400 mt-0.5">
+                  一次指派同一軍民交接點、冷鏈車與後送目的地，並自動檢查場地剩餘冰櫃量能
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchDispatchOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-300 mb-1">批次推進階段</label>
+                <select
+                  value={batchStage}
+                  onChange={(e) => setBatchStage(e.target.value as MortuaryStage)}
+                  style={{ colorScheme: 'dark' }}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+                >
+                  {MORTUARY_STAGES.map((st) => (
+                    <option key={st.key} value={st.key}>
+                      {st.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 mb-1">軍民交接點</label>
+                <select
+                  value={batchHpId}
+                  onChange={(e) => setBatchHpId(e.target.value)}
+                  style={{ colorScheme: 'dark' }}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+                >
+                  <option value="">（維持各案原交接點）</option>
+                  {bundle.mortuaryHandoverPoints.map((hp) => (
+                    <option key={hp.id} value={hp.id}>
+                      [{hp.code}] {hp.name}（{hp.axis}）
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 mb-1">後送目的地（甲類／乙-1 類，自動檢核空櫃量能）</label>
+                <select
+                  value={batchFacId}
+                  onChange={(e) => setBatchFacId(e.target.value)}
+                  style={{ colorScheme: 'dark' }}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+                >
+                  <option value="">（維持各案原目的地）</option>
+                  {bundle.mortuaryFacilities.map((f) => {
+                    const remain = Math.max(0, f.freezer_capacity - f.freezer_occupied);
+                    return (
+                      <option key={f.id} value={f.id}>
+                        {f.allow_cold_chain_dropoff ? '✓' : '🚫 禁送'} {f.name}（剩餘空櫃 {remain}/{f.freezer_capacity}）
+                      </option>
+                    );
+                  })}
+                </select>
+                {(() => {
+                  const chosen = bundle.mortuaryFacilities.find((f) => f.id === batchFacId);
+                  if (!chosen) return null;
+                  if (!chosen.allow_cold_chain_dropoff) {
+                    return (
+                      <div className="mt-1.5 text-rose-300 bg-rose-500/10 border border-rose-500/40 rounded-lg px-2.5 py-1.5">
+                        🚫 禁送場地：此場地為乙-2 類僅納骨機能，無法儲存！
+                      </div>
+                    );
+                  }
+                  const remain = Math.max(0, chosen.freezer_capacity - chosen.freezer_occupied);
+                  if (selectedCaseIds.size > remain) {
+                    return (
+                      <div className="mt-1.5 text-amber-200 bg-amber-500/15 border border-amber-500/40 rounded-lg px-2.5 py-1.5">
+                        ⚠️ 冰櫃量能預警：本次派送 {selectedCaseIds.size} 具，超過「{chosen.name}」剩餘空櫃（{remain} 櫃），建議分批分流至跨區備援館或 40 呎移動冷凍貨櫃！
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-slate-300 mb-1">承運冷凍車牌（選填）</label>
+                  <input
+                    type="text"
+                    value={batchPlate}
+                    onChange={(e) => setBatchPlate(e.target.value)}
+                    placeholder="KLC-8821"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">車廂溫度 °C</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={batchTemp}
+                    onChange={(e) => setBatchTemp(e.target.value)}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">駕駛姓名（選填）</label>
+                  <input
+                    type="text"
+                    value={batchDriver}
+                    onChange={(e) => setBatchDriver(e.target.value)}
+                    placeholder="王大明"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">駕駛電話（選填）</label>
+                  <input
+                    type="text"
+                    value={batchPhone}
+                    onChange={(e) => setBatchPhone(e.target.value)}
+                    placeholder="0912-345-678"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 font-mono text-white"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-950/80 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setBatchDispatchOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {busy ? '批次更新中...' : `確認批次套用（${selectedCaseIds.size} 筆）`}
               </button>
             </div>
           </form>
