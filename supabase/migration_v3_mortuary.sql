@@ -263,7 +263,7 @@ CREATE POLICY "mortuary_cases_select" ON public.mortuary_cases
         AND up.is_active = true
         AND (up.role = 'admin' OR up.can_view_mortuary = true OR up.can_edit_mortuary = true)
     )
-    AND public.has_unit_access(unit_id)
+    AND public.can_access_unit_fn(unit_id)
   );
 
 DROP POLICY IF EXISTS "mortuary_cases_write" ON public.mortuary_cases;
@@ -276,7 +276,7 @@ CREATE POLICY "mortuary_cases_write" ON public.mortuary_cases
         AND up.is_active = true
         AND (up.role = 'admin' OR up.can_edit_mortuary = true)
     )
-    AND public.has_unit_access(unit_id)
+    AND public.can_access_unit_fn(unit_id)
   )
   WITH CHECK (
     EXISTS (
@@ -285,7 +285,7 @@ CREATE POLICY "mortuary_cases_write" ON public.mortuary_cases
         AND up.is_active = true
         AND (up.role = 'admin' OR up.can_edit_mortuary = true)
     )
-    AND public.has_unit_access(unit_id)
+    AND public.can_access_unit_fn(unit_id)
   );
 
 -- 其餘 4 張參考／量能資料表：具軍墓權限即可讀取，具編輯權限可更新
