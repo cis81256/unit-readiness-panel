@@ -97,6 +97,7 @@ export function AdminUsersPanel({
           can_view_s1_ops: false,
           can_edit_s1_ops: false,
           is_civil_carrier: true,
+          is_medic: false,
           can_manage_units: false,
           can_manage_users: false,
         };
@@ -108,6 +109,7 @@ export function AdminUsersPanel({
           is_active: true,
           all_units: true,
           is_civil_carrier: false,
+          is_medic: false,
           can_view_manning: true,
           can_edit_manning: true,
           can_view_personnel: true,
@@ -130,6 +132,8 @@ export function AdminUsersPanel({
           role: 'member',
           is_active: true,
           all_units: true,
+          is_civil_carrier: false,
+          is_medic: false,
           can_view_manning: true,
           can_edit_manning: false,
           can_view_personnel: true,
@@ -151,6 +155,8 @@ export function AdminUsersPanel({
           ...prev,
           role: 'member',
           is_active: true,
+          is_civil_carrier: false,
+          is_medic: false,
           can_view_manning: true,
           can_edit_manning: true,
           can_view_personnel: true,
@@ -171,6 +177,8 @@ export function AdminUsersPanel({
         ...prev,
         role: 'member',
         is_active: true,
+        is_civil_carrier: false,
+        is_medic: false,
         can_view_manning: false,
         can_edit_manning: false,
         can_view_personnel: false,
@@ -179,8 +187,8 @@ export function AdminUsersPanel({
         can_edit_equipment: true,
         can_view_roster: false,
         can_edit_roster: false,
-        can_view_mortuary: true,
-        can_edit_mortuary: true,
+        can_view_mortuary: false,
+        can_edit_mortuary: false,
         can_view_s1_ops: false,
         can_edit_s1_ops: false,
         can_manage_units: false,
@@ -264,7 +272,7 @@ export function AdminUsersPanel({
           使用者權限管理
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          審核新註冊帳號，並依個別使用者精細設定「單位存取範圍」與「編現／現員／裝備」三模組之檢視與編輯權限
+          審核新註冊帳號，並依個別使用者精細設定「單位存取範圍」、特殊作業模式與六大模組之檢視與編輯權限
         </p>
       </div>
 
@@ -361,6 +369,16 @@ export function AdminUsersPanel({
                             <Shield className="w-3 h-3" />
                             {u.role === 'admin' ? '系統管理員' : '一般使用者'}
                           </span>
+                          {u.is_civil_carrier && (
+                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md border bg-sky-500/15 text-sky-300 border-sky-500/35">
+                              民間冷鏈承運
+                            </span>
+                          )}
+                          {u.is_medic && (
+                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md border bg-emerald-500/15 text-emerald-300 border-emerald-500/35">
+                              醫務檢傷模式
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -516,6 +534,8 @@ export function AdminUsersPanel({
                         is_civil_carrier: e.target.checked,
                         ...(e.target.checked
                           ? {
+                              all_units: true,
+                              is_medic: false,
                               can_view_mortuary: true,
                               can_edit_mortuary: true,
                               can_view_manning: false,
@@ -671,7 +691,7 @@ export function AdminUsersPanel({
                     )}
                   </div>
 
-                  {/* 四大模組細粒度權限矩陣 */}
+                  {/* 六大模組細粒度權限矩陣 */}
                   <div className="space-y-3">
                     <div className="text-sm font-semibold text-white">各內容模組獨立權限</div>
                     <div className="bg-slate-950/70 border border-slate-800 rounded-xl divide-y divide-slate-800">

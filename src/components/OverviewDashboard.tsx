@@ -37,13 +37,14 @@ interface OverviewDashboardProps {
   bundle: DashboardBundle;
   selectedUnitId: string;
   onNavigate: (tab: NavTab) => void;
+  onJumpToRoster?: (unitId: string) => void;
   anomalyOnly?: boolean;
   onToggleAnomalyOnly?: () => void;
   treeCollapsed?: boolean;
   onToggleTreeCollapsed?: () => void;
 }
 
-/** 異常高亮數值條：0 維持低對比灰階，輕／重／亡／失 > 0 時以醒目警示色標示 */
+/** 異常高亮數值條：0 維持低對比灰階，輕／重／亡／失／俘 > 0 時以醒目警示色標示 */
 function PersonnelStatusStrip({
   p,
   compact = false,
@@ -121,6 +122,7 @@ export function OverviewDashboard({
   bundle,
   selectedUnitId,
   onNavigate,
+  onJumpToRoster,
   anomalyOnly: anomalyOnlyProp,
   onToggleAnomalyOnly,
   treeCollapsed: treeCollapsedProp,
@@ -414,8 +416,8 @@ export function OverviewDashboard({
             title="現員存活率（存活／狀態總計）"
             shortTitle="現員存活率"
             value={formatPercent(personnelTotals.alive, personnelTrackedTotal)}
-            subtitle={`存活 ${personnelTotals.alive} ｜ 傷 ${personnelTotals.minor + personnelTotals.severe} ｜ 亡 ${personnelTotals.deceased} ｜ 失蹤 ${personnelTotals.missing}`}
-            shortSubtitle={`傷 ${personnelTotals.minor + personnelTotals.severe}・亡 ${personnelTotals.deceased}・失 ${personnelTotals.missing}`}
+            subtitle={`存活 ${personnelTotals.alive} ｜ 傷 ${personnelTotals.minor + personnelTotals.severe} ｜ 亡 ${personnelTotals.deceased} ｜ 失 ${personnelTotals.missing} ｜ 俘 ${personnelTotals.captured}`}
+            shortSubtitle={`傷 ${personnelTotals.minor + personnelTotals.severe}・亡 ${personnelTotals.deceased}・失 ${personnelTotals.missing}・俘 ${personnelTotals.captured}`}
             icon={<HeartPulse className="w-4 h-4 sm:w-5 sm:h-5" />}
             accent={
               alivePct === null
@@ -448,7 +450,7 @@ export function OverviewDashboard({
 
       {/* 現員狀態分布 & 主戰裝備各類妥善率（桌面左右底部等高對齊） */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-5 items-stretch">
-        {/* 現員狀態五項明細 */}
+        {/* 現員狀態六項明細（含被俘） */}
         {showPersonnel && (
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3 h-full">
             <div className="space-y-3">
@@ -489,8 +491,8 @@ export function OverviewDashboard({
                 </div>
               </div>
 
-              {/* 四項異常狀態緊湊卡片列（手機 2x2、平板／桌機 4 欄並排） */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+              {/* 五項異常狀態緊湊卡片列（手機 2 欄＋末項滿寬、平板／桌機 5 欄並排） */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
                 {[
                   {
                     label: '輕傷',
@@ -516,12 +518,20 @@ export function OverviewDashboard({
                     activeTone: 'text-purple-300 bg-purple-500/12 border-purple-500/40',
                     dot: 'bg-purple-400',
                   },
-                ].map((item) => {
+                  {
+                    label: '被俘',
+                    val: personnelTotals.captured,
+                    activeTone: 'text-indigo-300 bg-indigo-500/12 border-indigo-500/40',
+                    dot: 'bg-indigo-400',
+                  },
+                ].map((item, idx) => {
                   const isZero = item.val === 0;
                   return (
                     <div
                       key={item.label}
                       className={`rounded-xl border p-2.5 sm:p-3 transition ${
+                        idx === 4 ? 'col-span-2 sm:col-span-1' : ''
+                      } ${
                         isZero
                           ? 'bg-slate-950/60 border-slate-800/80 text-slate-400'
                           : item.activeTone
@@ -553,7 +563,7 @@ export function OverviewDashboard({
             <div className="space-y-2.5">
               <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl px-3 py-2.5 space-y-2">
                 <div className="flex items-center justify-between text-xs gap-2">
-                  <span className="text-slate-400">傷亡與失蹤合計</span>
+                  <span className="text-slate-400">傷亡／失蹤／被俘合計</span>
                   <span
                     className={`tabular-nums font-semibold ${
                       totalAbnormalPersonnel > 0 ? 'text-amber-300' : 'text-emerald-400'
@@ -590,6 +600,11 @@ export function OverviewDashboard({
                         className="h-full bg-purple-400 transition-all"
                         style={{ width: `${(personnelTotals.missing / personnelTrackedTotal) * 100}%` }}
                         title={`失蹤 ${personnelTotals.missing}`}
+                      />
+                      <div
+                        className="h-full bg-indigo-400 transition-all"
+                        style={{ width: `${(personnelTotals.captured / personnelTrackedTotal) * 100}%` }}
+                        title={`被俘 ${personnelTotals.captured}`}
                       />
                     </>
                   )}
@@ -702,7 +717,7 @@ export function OverviewDashboard({
               </span>
             </div>
             <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
-              傷亡／失蹤大於 0 與裝備妥善率低於 90% 自動以警示色標註
+              傷亡／失蹤／被俘大於 0 與裝備妥善率低於 90% 自動以警示色標註
             </p>
           </div>
 
@@ -760,7 +775,7 @@ export function OverviewDashboard({
         <div className="md:hidden divide-y divide-slate-800/80">
           {visibleTree.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-slate-500">
-              {anomalyOnly ? '目前範圍內無傷亡／失蹤或裝備偏低之異常單位' : '目前沒有可檢視的單位資料'}
+              {anomalyOnly ? '目前範圍內無傷亡／失蹤／被俘或裝備妥善率低於 90% 之異常單位' : '目前沒有可檢視的單位資料'}
             </div>
           ) : (
             visibleTree.map(({ unit, depth }) => {
@@ -830,13 +845,15 @@ export function OverviewDashboard({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10px] text-slate-500 font-mono hidden xs:inline">
+                      <span className="text-[10px] text-slate-500 font-mono">
                         {unit.code}
                       </span>
                       {showRoster && rosterCnt > 0 && (
                         <button
                           type="button"
-                          onClick={() => onNavigate('roster')}
+                          onClick={() =>
+                            onJumpToRoster ? onJumpToRoster(unit.id) : onNavigate('roster')
+                          }
                           className="whitespace-nowrap text-[10px] px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 tabular-nums"
                         >
                           名冊 {rosterCnt}
@@ -889,7 +906,7 @@ export function OverviewDashboard({
                         }`}
                       >
                         <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                          存/輕/重/亡/失
+                          存/輕/重/亡/失/俘
                         </span>
                         <PersonnelStatusStrip p={p} compact />
                       </div>
@@ -915,7 +932,7 @@ export function OverviewDashboard({
                   </>
                 )}
                 {showPersonnel && (
-                  <th className="px-4 py-3 font-medium text-right">現員狀態（存/輕/重/亡/失）</th>
+                  <th className="px-4 py-3 font-medium text-right">現員狀態（存/輕/重/亡/失/俘）</th>
                 )}
                 {showEquipment && (
                   <th className="px-5 py-3 font-medium text-right">裝備總妥善率</th>
@@ -927,7 +944,7 @@ export function OverviewDashboard({
                 <tr>
                   <td colSpan={6} className="px-5 py-10 text-center text-slate-500">
                     {anomalyOnly
-                      ? '目前範圍內無傷亡／失蹤或裝備妥善率低於 90% 之異常單位'
+                      ? '目前範圍內無傷亡／失蹤／被俘或裝備妥善率低於 90% 之異常單位'
                       : '目前沒有可檢視的單位資料'}
                   </td>
                 </tr>
@@ -1024,7 +1041,9 @@ export function OverviewDashboard({
                               {showRoster && rosterCnt > 0 && (
                                 <button
                                   type="button"
-                                  onClick={() => onNavigate('roster')}
+                                  onClick={() =>
+                                    onJumpToRoster ? onJumpToRoster(unit.id) : onNavigate('roster')
+                                  }
                                   className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 whitespace-nowrap shrink-0"
                                 >
                                   名冊 {rosterCnt} 員

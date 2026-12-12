@@ -56,29 +56,29 @@ export function LoginPage() {
               單位戰力與編現管理面板
             </h1>
             <p className="mt-3 text-sm text-slate-400 leading-relaxed">
-              整合多單位「單位編現」、「現員狀態」與「主戰裝備現況」即時回報與統計，搭配模組別與單位別細粒度權限控管。
+              整合多單位「單位編現」、「現員狀態」、「人員名冊」、「主戰裝備」、「人事報表」、「野戰檢傷」與「軍墓勤務」即時回報與統計，搭配模組別與單位別細粒度權限控管。
             </p>
 
             <div className="mt-6 space-y-3 text-xs text-slate-300">
               <div className="flex items-start gap-2.5 bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
                 <span className="w-2 h-2 rounded-full bg-sky-400 mt-1.5 shrink-0" />
                 <div>
-                  <div className="font-semibold text-slate-100">單位編現統計</div>
-                  <div className="text-slate-400 mt-0.5">編制、現員與自動計算編現比（現員／編制）</div>
+                  <div className="font-semibold text-slate-100">單位編現與人事作業</div>
+                  <div className="text-slate-400 mt-0.5">編制、現員、編現比、戰鬥人員日報表與兵員補充申請</div>
                 </div>
               </div>
               <div className="flex items-start gap-2.5 bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
                 <div>
-                  <div className="font-semibold text-slate-100">現員狀態掌握</div>
-                  <div className="text-slate-400 mt-0.5">存活、輕傷、重傷、死亡、失蹤五項即時核對</div>
+                  <div className="font-semibold text-slate-100">現員狀態、檢傷與軍墓管制</div>
+                  <div className="text-slate-400 mt-0.5">存活、輕傷、重傷、死亡、失蹤、被俘六項連動與冷鏈交接</div>
                 </div>
               </div>
               <div className="flex items-start gap-2.5 bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
                 <span className="w-2 h-2 rounded-full bg-amber-400 mt-1.5 shrink-0" />
                 <div>
                   <div className="font-semibold text-slate-100">主戰裝備妥善</div>
-                  <div className="text-slate-400 mt-0.5">戰車、甲車、砲車、輪車現有數、妥善數與妥善率</div>
+                  <div className="text-slate-400 mt-0.5">戰車、甲車、砲車、輪車、無人機現有數、妥善數與妥善率</div>
                 </div>
               </div>
             </div>

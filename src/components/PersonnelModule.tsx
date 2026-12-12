@@ -156,7 +156,7 @@ export function PersonnelModule({
             現員狀態管理
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            追蹤各單位人員「存活、輕傷、重傷、死亡、失蹤」即時動態，並協助核對總員額
+            追蹤各單位人員「存活、輕傷、重傷、死亡、失蹤、被俘」即時動態，並協助核對總員額
           </p>
         </div>
 
@@ -189,14 +189,11 @@ export function PersonnelModule({
         </div>
       )}
 
-      {/* 五大狀態彙總卡片與比例長條圖 */}
+      {/* 六大狀態彙總卡片與比例長條圖 */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
-          {statItems.map((item, idx) => (
-            <div
-              key={item.label}
-              className={`rounded-xl border p-4 ${item.box} ${idx === 0 ? 'col-span-2 sm:col-span-1' : ''}`}
-            >
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {statItems.map((item) => (
+            <div key={item.label} className={`rounded-xl border p-4 ${item.box}`}>
               <div className="text-xs font-medium text-slate-300">{item.label}</div>
               <div className={`mt-1.5 text-2xl font-bold tabular-nums ${item.color}`}>
                 {item.count.toLocaleString()}

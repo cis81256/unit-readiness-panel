@@ -50,6 +50,8 @@ const COMMON_LANDSCAPE_CSS = `
   .cls-top { text-align: center; font-size: 9.5pt; font-weight: bold; margin-bottom: 2px; }
   h1 { text-align: center; font-size: 15.5pt; margin: 2px 0 6px; letter-spacing: 2px; }
   table { width: 100%; border-collapse: collapse; border: 1.6px solid #000; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
   th, td { border: 1px solid #000; padding: 3px 4px; vertical-align: middle; word-break: break-word; }
   th { background: #eef2f7; font-weight: bold; text-align: center; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -163,7 +165,7 @@ export function printDailyCombatReport(r: DailyCombatReport) {
       <td style="width:18%"><strong>文號：</strong>${esc(r.doc_number || '—')}</td>
     </tr>
     <tr>
-      <td colspan="2"><strong>統計涵蓋時間：</strong>${esc(formatDateTime(r.period_start))} ～ ${esc(formatDateTime(r.period_end))}（前一日 1800 至當日 1800）</td>
+      <td colspan="2"><strong>統計涵蓋時間：</strong>${esc(formatDateTime(r.period_start))} ～ ${esc(formatDateTime(r.period_end))}</td>
       <td><strong>駐地／座標：</strong>${esc(r.station_location || '—')}</td>
       <td><strong>審核狀態：</strong>${r.status === 'reviewed' ? '旅人事官已審核' : r.status === 'submitted' ? '已呈報' : '調製中'}</td>
     </tr>
@@ -216,7 +218,7 @@ export function printDailyCombatReport(r: DailyCombatReport) {
 
   <table style="margin-top:6px;">
     <tr>
-      <td style="width:58%;vertical-align:top;"><strong>綜合說明／兵力與補充研析：</strong><br/>${esc(r.summary_notes || '無。註：凡作戰損耗達 30% 以上單位標記「▲」，依教範規定得隨時提出緊急兵員補充申請。')}</td>
+      <td style="width:58%;vertical-align:top;white-space:pre-wrap;"><strong>綜合說明／兵力與補充研析：</strong><br/>${esc(r.summary_notes || '無。註：凡作戰損耗達 30% 以上單位標記「▲」，依教範規定得隨時提出緊急兵員補充申請。')}</td>
       <td style="width:14%;vertical-align:top;"><strong>調製人：</strong><br/><br/>${esc(r.prepared_by_name || '—')}</td>
       <td style="width:14%;vertical-align:top;"><strong>旅人事官審核：</strong><br/><br/>${esc(r.reviewed_by_name || '__________')}</td>
       <td style="width:14%;vertical-align:top;"><strong>主官批示：</strong><br/><br/>__________</td>
@@ -265,7 +267,7 @@ export function printAnnex8Sheet(req: ReplacementRequest) {
       <td style="width:24%"><strong>發文者：</strong>${esc(req.sender || req.unit_name)}</td>
       <td style="width:18%"><strong>時間：</strong>${esc(formatDateTime(req.request_time))}</td>
       <td style="width:16%"><strong>文號：</strong>${esc(req.doc_number || req.request_no)}</td>
-      <td style="width:18%" rowspan="2" class="ctr" style="vertical-align:top;"><strong>蓋　印</strong></td>
+      <td style="width:18%;vertical-align:top;" rowspan="2" class="ctr"><strong>蓋　印</strong></td>
     </tr>
     <tr>
       <td colspan="2"><strong>密等及解密條件：</strong>${esc(req.classification)}</td>

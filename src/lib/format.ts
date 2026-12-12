@@ -246,6 +246,10 @@ export function getModuleLabel(module: string): string {
       return '人員名冊';
     case 'mortuary':
       return '軍墓勤務管制';
+    case 's1_ops':
+      return '人事報表作業';
+    case 'medic_triage':
+      return '野戰檢傷分類';
     case 'units':
       return '單位架構管理';
     case 'users':

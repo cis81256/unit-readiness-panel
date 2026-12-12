@@ -119,13 +119,19 @@ export function S1OpsModule({
   }, [bundle.units, scopedUnits, selectedUnitId]);
 
   const scopedReports = useMemo(
-    () => bundle.dailyCombatReports.filter((r) => scopedIds.has(r.unit_id) || profile.all_units),
-    [bundle.dailyCombatReports, scopedIds, profile.all_units]
+    () =>
+      selectedUnitId === 'ALL' && profile.all_units
+        ? bundle.dailyCombatReports
+        : bundle.dailyCombatReports.filter((r) => scopedIds.has(r.unit_id)),
+    [bundle.dailyCombatReports, scopedIds, selectedUnitId, profile.all_units]
   );
 
   const scopedRequests = useMemo(
-    () => bundle.replacementRequests.filter((r) => scopedIds.has(r.unit_id) || profile.all_units),
-    [bundle.replacementRequests, scopedIds, profile.all_units]
+    () =>
+      selectedUnitId === 'ALL' && profile.all_units
+        ? bundle.replacementRequests
+        : bundle.replacementRequests.filter((r) => scopedIds.has(r.unit_id)),
+    [bundle.replacementRequests, scopedIds, selectedUnitId, profile.all_units]
   );
 
   /** 依《陸軍人事教範》一鍵結算「前日 1800 ～ 當日 1800」戰鬥人員日報表 */
@@ -153,15 +159,25 @@ export function S1OpsModule({
       let curO = 0;
       let curN = 0;
       let curE = 0;
-      for (const mem of members) {
+      // 現有兵力僅計入尚在隊可掌握戰力（排除已陣亡、失蹤、被俘人員，避免虛增現員）
+      const effectiveMembers = members.filter(
+        (mem) => !['deceased', 'missing', 'captured'].includes(mem.status)
+      );
+      for (const mem of effectiveMembers) {
         const g = classifyRankGroup(mem.rank);
         if (g === 'officer') curO++;
         else if (g === 'nco') curN++;
         else curE++;
       }
 
-      // 若該單位無名冊細項，依編現現員數按 官1:士2:兵2 估算
-      const rawCurrent = members.length > 0 ? members.length : (mRec?.current_count ?? 0);
+      // 若該單位無名冊細項，依編現現員數扣除亡／失／俘後按 官1:士2:兵2 估算
+      const fallbackNonEffective = pRec
+        ? pRec.deceased_count + pRec.missing_count + (pRec.captured_count ?? 0)
+        : 0;
+      const rawCurrent =
+        members.length > 0
+          ? effectiveMembers.length
+          : Math.max(0, (mRec?.current_count ?? 0) - fallbackNonEffective);
       if (members.length === 0 && rawCurrent > 0) {
         curO = Math.round(rawCurrent * 0.2);
         curN = Math.round(rawCurrent * 0.4);
@@ -169,16 +185,24 @@ export function S1OpsModule({
       }
 
       const rawAuth = mRec?.authorized_count ?? rawCurrent;
-      const authO = rawAuth > 0 ? Math.max(curO, Math.round(rawAuth * 0.2)) : 0;
-      const authN = rawAuth > 0 ? Math.max(curN, Math.round(rawAuth * 0.4)) : 0;
+      const authO = rawAuth > 0 ? Math.min(rawAuth, Math.round(rawAuth * 0.2)) : 0;
+      const authN = rawAuth > 0 ? Math.min(rawAuth - authO, Math.round(rawAuth * 0.4)) : 0;
       const authE = Math.max(0, rawAuth - authO - authN);
 
-      // 統計 24h 區間內狀態異動事件（若區間內無事件，則回退以名冊目前非存活人數呈報，方便演練即時可見）
-      const periodEvents = bundle.statusEvents.filter((ev) => {
-        if (ev.unit_id !== u.id || ev.new_status === 'alive') return false;
+      // 統計 24h 區間內狀態異動事件（依 roster_id 去重僅採最新一筆，避免輕傷→重傷→死亡重複計數）
+      const latestEventByRoster = new Map<string, (typeof bundle.statusEvents)[number]>();
+      for (const ev of bundle.statusEvents) {
+        if (ev.unit_id !== u.id) continue;
         const t = new Date(ev.event_time).getTime();
-        return t >= startDt.getTime() && t <= validEnd.getTime();
-      });
+        if (t < startDt.getTime() || t > validEnd.getTime()) continue;
+        const prev = latestEventByRoster.get(ev.roster_id);
+        if (!prev || new Date(prev.event_time).getTime() < t) {
+          latestEventByRoster.set(ev.roster_id, ev);
+        }
+      }
+      const periodEvents = Array.from(latestEventByRoster.values()).filter(
+        (ev) => ev.new_status !== 'alive'
+      );
 
       let combatKia = 0;
       let combatWs = 0;
@@ -307,11 +331,16 @@ export function S1OpsModule({
     const unitIdsForReq = new Set(unitsForReq.map((u) => u.id));
     const unitMap = new Map(bundle.units.map((u) => [u.id, u]));
 
-    const casualtyMembers = bundle.roster.filter(
+    let casualtyMembers = bundle.roster.filter(
       (m) =>
         unitIdsForReq.has(m.unit_id) &&
         ['deceased', 'severe_injury', 'missing', 'captured'].includes(m.status)
     );
+    if (casualtyMembers.length === 0 && presetType === 'emergency') {
+      casualtyMembers = bundle.roster.filter(
+        (m) => unitIdsForReq.has(m.unit_id) && m.status !== 'alive'
+      );
+    }
 
     const matrix: Record<string, number> = {};
     const groupMap = new Map<
@@ -1163,11 +1192,13 @@ export function S1OpsModule({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void handleSaveReport('submitted')}
+                  onClick={() =>
+                    void handleSaveReport(editingReport.status === 'reviewed' ? 'reviewed' : 'submitted')
+                  }
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  儲存並呈報
+                  {editingReport.status === 'reviewed' ? '儲存修改' : '儲存並呈報'}
                 </button>
                 {isBrigadeReviewer && (
                   <button
@@ -1654,11 +1685,13 @@ export function S1OpsModule({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void handleSaveRequest('submitted')}
+                  onClick={() =>
+                    void handleSaveRequest(editingReq.status === 'reviewed' ? 'reviewed' : 'submitted')
+                  }
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold disabled:opacity-50"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  儲存並呈報
+                  {editingReq.status === 'reviewed' ? '儲存修改' : '儲存並呈報'}
                 </button>
                 {isBrigadeReviewer && (
                   <button

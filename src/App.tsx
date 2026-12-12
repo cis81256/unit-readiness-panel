@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  AlertTriangle,
   BellRing,
-  ChevronsDownUp,
-  ChevronsUpDown,
   FileCheck2,
   ShieldOff,
   X,
@@ -27,14 +24,11 @@ import { AuditLogPanel } from './components/AuditLogPanel';
 import { fetchDashboardBundle, resetDemoStore } from './lib/dataService';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
-  buildUnitTreeList,
-  calcPercent,
   canEditModule,
   canManageUnits,
   canManageUsers,
   canViewModule,
   formatDateTime,
-  getScopedUnits,
   getUnitFullPath,
 } from './lib/format';
 import type { DashboardBundle, MortuaryCase, NavTab, UserProfile } from './types';
@@ -67,6 +61,7 @@ function isTabAllowed(profile: UserProfile, tab: NavTab): boolean {
   }
   switch (tab) {
     case 'overview':
+      if (profile.is_medic) return false;
       return (
         canViewModule(profile, 'manning') ||
         canViewModule(profile, 'personnel') ||
@@ -129,40 +124,6 @@ function AuthenticatedWorkspace() {
   const seenMortuaryIdsRef = useRef<Set<string> | null>(null);
   const seenProfileIdRef = useRef<string | null>(null);
 
-  const overviewQuickMeta = useMemo(() => {
-    const scoped = getScopedUnits(bundle.units, selectedUnitId);
-    const tree = buildUnitTreeList(scoped);
-    const parentIds = new Set(scoped.map((u) => u.parent_id).filter(Boolean));
-    const hasCollapsible = tree.some((item) => item.depth >= 1 && parentIds.has(item.unit.id));
-
-    const pByUnit = new Map(bundle.personnel.map((p) => [p.unit_id, p]));
-    const eqAgg = new Map<string, { op: number; total: number }>();
-    for (const e of bundle.equipment) {
-      const cur = eqAgg.get(e.unit_id) ?? { op: 0, total: 0 };
-      cur.op += e.operational_count;
-      cur.total += e.total_count;
-      eqAgg.set(e.unit_id, cur);
-    }
-
-    let anomalyCount = 0;
-    for (const u of scoped) {
-      const p = pByUnit.get(u.id);
-      const hasCasualty = Boolean(
-        p &&
-          (p.minor_injury_count > 0 ||
-            p.severe_injury_count > 0 ||
-            p.deceased_count > 0 ||
-            p.missing_count > 0 ||
-            (p.captured_count ?? 0) > 0)
-      );
-      const eq = eqAgg.get(u.id);
-      const eqPct = eq ? calcPercent(eq.op, eq.total) : null;
-      const hasLowEq = eqPct !== null && eqPct < 90;
-      if (hasCasualty || hasLowEq) anomalyCount++;
-    }
-    return { anomalyCount, hasCollapsible };
-  }, [bundle.units, bundle.personnel, bundle.equipment, selectedUnitId]);
-
   const loadData = useCallback(async (opts?: { silent?: boolean }) => {
     if (!profile || !profile.is_active) return;
     if (!opts?.silent) setFetching(true);
@@ -204,21 +165,36 @@ function AuthenticatedWorkspace() {
     }
   }, [profile]);
 
+  // 僅於分頁不符目前角色權限時重導至首個可用分頁（切換分頁不再重複重載全站資料）
   useEffect(() => {
     if (!profile || !profile.is_active) return;
     if (!isTabAllowed(profile, activeTab)) {
       const fallback = getFirstAllowedTab(profile);
       if (fallback) setActiveTab(fallback);
     }
-    void loadData();
-  }, [profile, activeTab, loadData]);
+  }, [profile, activeTab]);
 
-  // 指揮所自動輪詢（每 8 秒靜默同步）＋ Supabase Realtime 訂閱軍墓立案變動
+  // 登入或使用者權限變更時載入一次完整儀表板資料
+  useEffect(() => {
+    if (!profile || !profile.is_active) return;
+    void loadData();
+  }, [profile, loadData]);
+
+  // 指揮所自動輪詢（每 30 秒靜默同步）＋ Supabase Realtime 防抖（1.5s）訂閱變動
   useEffect(() => {
     if (!profile || !profile.is_active) return;
     const timer = window.setInterval(() => {
       void loadData({ silent: true });
-    }, 8000);
+    }, 30000);
+
+    let debounceId: number | null = null;
+    const scheduleSilentReload = () => {
+      if (debounceId !== null) window.clearTimeout(debounceId);
+      debounceId = window.setTimeout(() => {
+        debounceId = null;
+        void loadData({ silent: true });
+      }, 1500);
+    };
 
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
     if (isSupabaseConfigured && supabase) {
@@ -227,22 +203,19 @@ function AuthenticatedWorkspace() {
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'mortuary_cases' },
-          () => {
-            void loadData({ silent: true });
-          }
+          scheduleSilentReload
         )
         .on(
           'postgres_changes',
           { event: 'UPDATE', schema: 'public', table: 'personnel_roster' },
-          () => {
-            void loadData({ silent: true });
-          }
+          scheduleSilentReload
         )
         .subscribe();
     }
 
     return () => {
       window.clearInterval(timer);
+      if (debounceId !== null) window.clearTimeout(debounceId);
       if (channel && supabase) {
         void supabase.removeChannel(channel);
       }
@@ -279,61 +252,6 @@ function AuthenticatedWorkspace() {
     void loadData();
   }
 
-  const overviewHeaderActions =
-    activeTab === 'overview' && isTabAllowed(profile, 'overview') ? (
-      <>
-        <button
-          type="button"
-          onClick={() => setOverviewAnomalyOnly((v) => !v)}
-          title="僅顯示有傷亡／失蹤或裝備妥善率低於 90% 的單位"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition whitespace-nowrap ${
-            overviewAnomalyOnly
-              ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
-              : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
-          }`}
-        >
-          <AlertTriangle
-            className={`w-3.5 h-3.5 ${
-              overviewAnomalyOnly || overviewQuickMeta.anomalyCount > 0
-                ? 'text-amber-400'
-                : 'text-slate-500'
-            }`}
-          />
-          <span>僅顯示異常</span>
-          <span
-            className={`px-1.5 py-0.2 rounded-md text-[11px] font-semibold tabular-nums ${
-              overviewQuickMeta.anomalyCount > 0
-                ? 'bg-amber-500/20 text-amber-300'
-                : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            {overviewQuickMeta.anomalyCount}
-          </span>
-        </button>
-
-        {overviewQuickMeta.hasCollapsible && (
-          <button
-            type="button"
-            onClick={() => setOverviewTreeCollapsed((v) => !v)}
-            title={overviewTreeCollapsed ? '展開所有連／排級下屬單位' : '收合下屬子單位至旅／營級'}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition whitespace-nowrap"
-          >
-            {overviewTreeCollapsed ? (
-              <>
-                <ChevronsUpDown className="w-3.5 h-3.5 text-sky-400" />
-                <span>展開全部階層</span>
-              </>
-            ) : (
-              <>
-                <ChevronsDownUp className="w-3.5 h-3.5 text-slate-400" />
-                <span>收合子單位</span>
-              </>
-            )}
-          </button>
-        )}
-      </>
-    ) : undefined;
-
   return (
     <Layout
       activeTab={activeTab}
@@ -344,7 +262,6 @@ function AuthenticatedWorkspace() {
       onRefresh={() => void loadData()}
       onResetDemo={isDemoMode ? handleResetDemo : undefined}
       refreshing={fetching}
-      headerActions={overviewHeaderActions}
     >
       {fetchError && (
         <div className="mb-5 flex items-center gap-2 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-sm">
@@ -426,7 +343,7 @@ function AuthenticatedWorkspace() {
           <ShieldOff className="w-10 h-10 text-slate-500 mx-auto mb-3" />
           <h2 className="text-lg font-semibold text-white">尚未指派任何模組權限</h2>
           <p className="text-sm text-slate-400 mt-2">
-            您的帳號已啟用，但管理員尚未勾選可存取的業務模組（單位編現、現員狀態或主戰裝備），請聯繫系統管理員設定。
+            您的帳號已啟用，但管理員尚未勾選可存取的業務模組（單位編現、現員狀態、人員名冊、主戰裝備、人事報表或軍墓勤務），請聯繫系統管理員設定。
           </p>
         </div>
       ) : (
@@ -437,6 +354,10 @@ function AuthenticatedWorkspace() {
               bundle={bundle}
               selectedUnitId={selectedUnitId}
               onNavigate={setActiveTab}
+              onJumpToRoster={(unitId) => {
+                setSelectedUnitId(unitId);
+                setActiveTab('roster');
+              }}
               anomalyOnly={overviewAnomalyOnly}
               onToggleAnomalyOnly={() => setOverviewAnomalyOnly((v) => !v)}
               treeCollapsed={overviewTreeCollapsed}

@@ -8,3 +8,7 @@ dist
 Thumbs.db
 git_push.ps1
 git_push.bat
+*.pdf
+*.docx
+陸軍人事教範.md
+package-lock.json

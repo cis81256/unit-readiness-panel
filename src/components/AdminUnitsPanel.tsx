@@ -10,7 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { createUnit, deleteUnit, updateUnit } from '../lib/dataService';
-import { buildUnitTreeList, getUnitLevelLabel } from '../lib/format';
+import { buildUnitTreeList, getSubtreeUnitIds, getUnitLevelLabel } from '../lib/format';
 import type { Unit, UnitLevel, UserProfile } from '../types';
 
 interface AdminUnitsPanelProps {
@@ -335,13 +335,16 @@ export function AdminUnitsPanel({
                           className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-white"
                         >
                           <option value="">無</option>
-                          {units
-                            .filter((cand) => cand.id !== u.id)
-                            .map((cand) => (
-                              <option key={cand.id} value={cand.id}>
-                                [{cand.code}] {cand.name}
-                              </option>
-                            ))}
+                          {(() => {
+                            const forbiddenIds = getSubtreeUnitIds(units, u.id);
+                            return units
+                              .filter((cand) => !forbiddenIds.has(cand.id))
+                              .map((cand) => (
+                                <option key={cand.id} value={cand.id}>
+                                  [{cand.code}] {cand.name}
+                                </option>
+                              ));
+                          })()}
                         </select>
                       ) : parent ? (
                         `[${parent.code}] ${parent.name}`

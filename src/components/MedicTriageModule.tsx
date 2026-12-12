@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Stethoscope,
   Search,
@@ -118,6 +118,11 @@ export function MedicTriageModule({
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 40;
 
+  useEffect(() => {
+    setPage(1);
+    setSelectedIds(new Set());
+  }, [selectedUnitId, filterMode, searchText]);
+
   const scopedUnits = useMemo(
     () => getScopedUnits(bundle.units, selectedUnitId),
     [bundle.units, selectedUnitId]
@@ -159,7 +164,11 @@ export function MedicTriageModule({
     const q = searchText.trim().toLowerCase();
     return scopedRoster
       .filter((m) => {
-        if (filterMode === 'casualties' && m.status === 'alive') return false;
+        if (
+          filterMode === 'casualties' &&
+          !['severe_injury', 'minor_injury', 'deceased'].includes(m.status)
+        )
+          return false;
         if (filterMode === 'severe' && m.status !== 'severe_injury') return false;
         if (filterMode === 'minor' && m.status !== 'minor_injury') return false;
         if (filterMode === 'deceased' && m.status !== 'deceased') return false;
@@ -274,7 +283,9 @@ export function MedicTriageModule({
       await onChanged();
       setFeedback({
         type: 'ok',
-        text: `已由醫務帳號（${profile.display_name || profile.email}）判定「${deathTarget.rank} ${deathTarget.full_name}」死亡，並同步紀錄遺體位置與軍墓點交表判定人`,
+        text: profile.is_medic
+          ? `已由醫務帳號（${profile.display_name || profile.email}）判定「${deathTarget.rank} ${deathTarget.full_name}」死亡，並同步紀錄遺體位置與軍墓點交表判定人`
+          : `已標記「${deathTarget.rank} ${deathTarget.full_name}」死亡並紀錄遺體位置（尚待醫務帳號完成死亡判定複核）`,
       });
       setDeathTarget(null);
     } catch (err) {
@@ -311,8 +322,8 @@ export function MedicTriageModule({
         longitude: member.longitude ?? (sLng !== null && Number.isFinite(sLng) ? sLng : null),
         mgrs: member.mgrs || stationMgrs.trim(),
         notes: notePrefix,
-        loss_category: member.loss_category ?? 'combat',
-        is_key_personnel: member.is_key_personnel,
+        loss_category: nextStatus === 'alive' ? 'combat' : (member.loss_category ?? 'combat'),
+        is_key_personnel: nextStatus === 'alive' ? false : member.is_key_personnel,
       });
       await onChanged();
       const label = getPersonnelStateMeta(nextStatus).label;

@@ -61,7 +61,11 @@ export function loadDemoStore(): DemoStore {
 }
 
 export function saveDemoStore(store: DemoStore): void {
-  localStorage.setItem(DEMO_STORE_KEY, JSON.stringify(store));
+  try {
+    localStorage.setItem(DEMO_STORE_KEY, JSON.stringify(store));
+  } catch (err) {
+    console.warn('無法寫入本機暫存（可能已超過瀏覽器容量上限）：', err);
+  }
 }
 
 export function resetDemoStore(): DemoStore {
@@ -779,7 +783,9 @@ export async function markRosterMemberStatus(
           (payload.photo_data_url ? `FIELD-${Date.now().toString().slice(-6)}.jpg` : '');
         mortuaryPatch.photo_recorded = true;
         mortuaryPatch.photo_ref = photoRef;
-        mortuaryPatch.photo_data_url = payload.photo_data_url ?? null;
+        if (payload.photo_data_url) {
+          mortuaryPatch.photo_data_url = payload.photo_data_url;
+        }
       }
       if (actor.is_medic) {
         mortuaryPatch.medic_confirmed = true;
@@ -839,100 +845,128 @@ export async function markRosterMemberStatus(
 
     recalcDemoUnitFromRoster(store, member.unit_id, actor.id);
 
-    // 標記死亡時自動於 Demo 模式建立軍墓勤務立案（與線上資料庫 Trigger 一致）
-    if (
-      payload.status === 'deceased' &&
-      !store.mortuaryCases.some((c) => c.roster_id === member.id)
-    ) {
-      const d = new Date(eventTime);
-      const rocDate = `${d.getFullYear() - 1911}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-      const seq =
-        store.mortuaryCases.filter((c) => c.case_no.startsWith(`${rocDate}-BDE-`)).length + 1;
-      const caseNo = `${rocDate}-BDE-${String(seq).padStart(3, '0')}`;
-      store.mortuaryCases.unshift({
-        id: genId(),
-        case_no: caseNo,
-        roster_id: member.id,
-        unit_id: member.unit_id,
-        person_name: member.full_name,
-        rank: member.rank,
-        duty_title: member.duty_title,
-        service_no: member.service_no,
-        blood_type: member.blood_type || '未知',
-        death_time: eventTime,
-        death_location: locName,
-        death_lat: lat,
-        death_lng: lng,
-        death_mgrs: mgrs,
-        stage: 'frontline',
-        roster_verified: true,
-        unidentified_code: '',
-        dogtag_left_on_body: false,
-        dogtag_attached_form: false,
-        photo_recorded: Boolean(payload.photo_data_url || payload.photo_ref?.trim()),
-        photo_ref:
-          payload.photo_ref?.trim() ||
-          (payload.photo_data_url ? `FIELD-${Date.now().toString().slice(-6)}.jpg` : ''),
-        photo_data_url: payload.photo_data_url ?? null,
-        body_condition: 'intact',
-        body_condition_notes: '',
-        medic_confirmed: Boolean(actor.is_medic),
-        medic_name: actor.is_medic
-          ? `${actor.title ? `${actor.title} ` : ''}${actorName} (${actor.email})`
-          : '',
-        belongings_bag_no: '',
-        belongings_tag_matched: false,
-        belongings_data: {
-          cash_twd: '',
-          cash_other: '',
-          has_military_id: false,
-          has_national_id: false,
-          has_health_card: false,
-          bank_card_count: 0,
-          phone_desc: '',
-          watch_desc: '',
-          personal_items: '',
-          no_belongings: false,
-        },
-        burial_approved_by: '',
-        burial_approved_at: null,
-        burial_lat: null,
-        burial_lng: null,
-        burial_mgrs: '',
-        burial_map_notes: '',
-        handover_point_id: null,
-        handover_point_label: '',
-        handover_time: null,
-        body_bag_sealed: false,
-        external_tag_secured: false,
-        external_disinfected: false,
-        carrier_plate: '',
-        carrier_driver: '',
-        carrier_phone: '',
-        cabin_temp_c: null,
-        generator_ok: false,
-        no_food_med_mixing: false,
-        destination_facility_id: null,
-        destination_facility_name: '',
-        handover_officer_unit: '',
-        handover_officer_name: '',
-        handover_signed_at: null,
-        carrier_unit_name: '',
-        carrier_signer_name: '',
-        carrier_signed_at: null,
-        receiver_org_name: '',
-        receiver_signer_name: '',
-        receiver_signed_at: null,
-        exhumation_completed: false,
-        belongings_returned: false,
-        pension_settled: false,
-        counseling_needed: false,
-        counseling_notes: '',
-        notes,
-        updated_by: actor.id,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
+    // 標記死亡時自動於 Demo 模式建立或同步更新軍墓勤務立案（與線上資料庫 Trigger 一致）
+    if (payload.status === 'deceased') {
+      const existingIdx = store.mortuaryCases.findIndex((c) => c.roster_id === member.id);
+      if (existingIdx >= 0) {
+        const prevCase = store.mortuaryCases[existingIdx];
+        const hasNewPhoto = Boolean(payload.photo_data_url || payload.photo_ref?.trim());
+        store.mortuaryCases[existingIdx] = {
+          ...prevCase,
+          ...(locName ? { death_location: locName } : {}),
+          ...(lat !== null ? { death_lat: lat } : {}),
+          ...(lng !== null ? { death_lng: lng } : {}),
+          ...(mgrs ? { death_mgrs: mgrs } : {}),
+          ...(hasNewPhoto
+            ? {
+                photo_recorded: true,
+                photo_ref:
+                  payload.photo_ref?.trim() ||
+                  prevCase.photo_ref ||
+                  `FIELD-${Date.now().toString().slice(-6)}.jpg`,
+                ...(payload.photo_data_url ? { photo_data_url: payload.photo_data_url } : {}),
+              }
+            : {}),
+          ...(actor.is_medic
+            ? {
+                medic_confirmed: true,
+                medic_name: `${actor.title ? `${actor.title} ` : ''}${actorName} (${actor.email})`,
+              }
+            : {}),
+          updated_by: actor.id,
+          updated_at: new Date().toISOString(),
+        };
+      } else {
+        const d = new Date(eventTime);
+        const rocDate = `${d.getFullYear() - 1911}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+        const seq =
+          store.mortuaryCases.filter((c) => c.case_no.startsWith(`${rocDate}-BDE-`)).length + 1;
+        const caseNo = `${rocDate}-BDE-${String(seq).padStart(3, '0')}`;
+        store.mortuaryCases.unshift({
+          id: genId(),
+          case_no: caseNo,
+          roster_id: member.id,
+          unit_id: member.unit_id,
+          person_name: member.full_name,
+          rank: member.rank,
+          duty_title: member.duty_title,
+          service_no: member.service_no,
+          blood_type: member.blood_type || '未知',
+          death_time: eventTime,
+          death_location: locName,
+          death_lat: lat,
+          death_lng: lng,
+          death_mgrs: mgrs,
+          stage: 'frontline',
+          roster_verified: true,
+          unidentified_code: '',
+          dogtag_left_on_body: false,
+          dogtag_attached_form: false,
+          photo_recorded: Boolean(payload.photo_data_url || payload.photo_ref?.trim()),
+          photo_ref:
+            payload.photo_ref?.trim() ||
+            (payload.photo_data_url ? `FIELD-${Date.now().toString().slice(-6)}.jpg` : ''),
+          photo_data_url: payload.photo_data_url ?? null,
+          body_condition: 'intact',
+          body_condition_notes: '',
+          medic_confirmed: Boolean(actor.is_medic),
+          medic_name: actor.is_medic
+            ? `${actor.title ? `${actor.title} ` : ''}${actorName} (${actor.email})`
+            : '',
+          belongings_bag_no: '',
+          belongings_tag_matched: false,
+          belongings_data: {
+            cash_twd: '',
+            cash_other: '',
+            has_military_id: false,
+            has_national_id: false,
+            has_health_card: false,
+            bank_card_count: 0,
+            phone_desc: '',
+            watch_desc: '',
+            personal_items: '',
+            no_belongings: false,
+          },
+          burial_approved_by: '',
+          burial_approved_at: null,
+          burial_lat: null,
+          burial_lng: null,
+          burial_mgrs: '',
+          burial_map_notes: '',
+          handover_point_id: null,
+          handover_point_label: '',
+          handover_time: null,
+          body_bag_sealed: false,
+          external_tag_secured: false,
+          external_disinfected: false,
+          carrier_plate: '',
+          carrier_driver: '',
+          carrier_phone: '',
+          cabin_temp_c: null,
+          generator_ok: false,
+          no_food_med_mixing: false,
+          destination_facility_id: null,
+          destination_facility_name: '',
+          handover_officer_unit: '',
+          handover_officer_name: '',
+          handover_signed_at: null,
+          carrier_unit_name: '',
+          carrier_signer_name: '',
+          carrier_signed_at: null,
+          receiver_org_name: '',
+          receiver_signer_name: '',
+          receiver_signed_at: null,
+          exhumation_completed: false,
+          belongings_returned: false,
+          pension_settled: false,
+          counseling_needed: false,
+          counseling_notes: '',
+          notes,
+          updated_by: actor.id,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+      }
     }
 
     saveDemoStore(store);
@@ -1100,6 +1134,7 @@ export async function createUnit(
       severe_injury_count: 0,
       deceased_count: 0,
       missing_count: 0,
+      captured_count: 0,
       notes: '',
       updated_by: actor.id,
       updated_at: ts,
@@ -1385,7 +1420,7 @@ export async function saveDailyCombatReport(
   await appendAuditLog({
     actor_id: actor.id,
     actor_name: actor.display_name || actor.email,
-    module: 'personnel',
+    module: 's1_ops',
     action: '儲存戰鬥人員日報表',
     unit_id: payload.unit_id,
     unit_name: payload.unit_name,
@@ -1412,7 +1447,7 @@ export async function deleteDailyCombatReport(
   await appendAuditLog({
     actor_id: actor.id,
     actor_name: actor.display_name || actor.email,
-    module: 'personnel',
+    module: 's1_ops',
     action: '刪除戰鬥人員日報表',
     unit_id: report.unit_id,
     unit_name: report.unit_name,
@@ -1450,7 +1485,7 @@ export async function saveReplacementRequest(
   await appendAuditLog({
     actor_id: actor.id,
     actor_name: actor.display_name || actor.email,
-    module: 'personnel',
+    module: 's1_ops',
     action: '儲存兵員補充申請',
     unit_id: payload.unit_id,
     unit_name: payload.unit_name,
@@ -1477,7 +1512,7 @@ export async function deleteReplacementRequest(
   await appendAuditLog({
     actor_id: actor.id,
     actor_name: actor.display_name || actor.email,
-    module: 'personnel',
+    module: 's1_ops',
     action: '刪除兵員補充申請',
     unit_id: req.unit_id,
     unit_name: req.unit_name,
@@ -1517,8 +1552,16 @@ export async function batchMarkRosterStatus(
       longitude: shared.longitude,
       mgrs: shared.mgrs,
       notes: shared.notes,
-      loss_category: shared.loss_category,
-      is_key_personnel: shared.is_key_personnel,
+      loss_category:
+        status === 'alive'
+          ? member.loss_category ?? 'combat'
+          : shared.loss_category ?? member.loss_category ?? 'combat',
+      is_key_personnel:
+        status === 'alive'
+          ? false
+          : shared.is_key_personnel !== undefined
+            ? shared.is_key_personnel
+            : Boolean(member.is_key_personnel),
     });
     count++;
   }

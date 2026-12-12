@@ -186,6 +186,7 @@ export function RosterModule({
 
   useEffect(() => {
     setPage(1);
+    setSelectedRosterIds(new Set());
   }, [selectedUnitId, statusFilter, searchText]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRoster.length / PAGE_SIZE));
@@ -354,7 +355,13 @@ export function RosterModule({
   }
 
   function toggleSelectAllPage() {
-    const pageIds = paginatedRoster.map((m) => m.id);
+    const pageIds = paginatedRoster
+      .filter(
+        (m) =>
+          canEditModule(profile, 'roster', m.unit_id, bundle.units) ||
+          canEditModule(profile, 'personnel', m.unit_id, bundle.units)
+      )
+      .map((m) => m.id);
     const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedRosterIds.has(id));
     setSelectedRosterIds((prev) => {
       const next = new Set(prev);
@@ -391,6 +398,13 @@ export function RosterModule({
     if (targets.length === 0) return;
     const parsedLat = batchLat.trim() === '' ? null : Number(batchLat.trim());
     const parsedLng = batchLng.trim() === '' ? null : Number(batchLng.trim());
+    if (
+      (parsedLat !== null && (Number.isNaN(parsedLat) || parsedLat < -90 || parsedLat > 90)) ||
+      (parsedLng !== null && (Number.isNaN(parsedLng) || parsedLng < -180 || parsedLng > 180))
+    ) {
+      setFeedback({ type: 'err', text: '請輸入正確的緯度 (-90~90) 與經度 (-180~180)' });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
@@ -521,6 +535,8 @@ export function RosterModule({
       '兵籍代號',
       '緊急聯絡人',
       '目前狀態',
+      '損耗類別',
+      '重要人員傷亡',
       '異動時間',
       '地點名稱',
       '緯度',
@@ -539,6 +555,14 @@ export function RosterModule({
       m.service_no,
       m.emergency_contact,
       getPersonnelStateMeta(m.status).label,
+      m.status === 'alive'
+        ? ''
+        : m.loss_category === 'non_combat'
+          ? '非作戰損耗'
+          : m.loss_category === 'admin'
+            ? '行政損耗'
+            : '作戰損耗',
+      m.is_key_personnel ? '是' : '',
       formatDateTime(m.status_changed_at),
       m.location_name,
       m.latitude ?? '',
@@ -622,12 +646,12 @@ export function RosterModule({
         </div>
       )}
 
-      {/* 狀態快篩統計卡 */}
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+      {/* 狀態快篩統計卡（全部＋六項狀態） */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
         <button
           type="button"
           onClick={() => setStatusFilter('ALL')}
-          className={`text-left rounded-xl border p-3 transition ${
+          className={`col-span-2 sm:col-span-2 lg:col-span-1 text-left rounded-xl border p-3 transition ${
             statusFilter === 'ALL'
               ? 'bg-sky-500/15 border-sky-500/50 text-white'
               : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
@@ -1010,7 +1034,10 @@ export function RosterModule({
               <tbody className="divide-y divide-slate-800/80">
                 {filteredRoster.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
+                    <td
+                      colSpan={canMarkStatusGlobal ? 7 : 6}
+                      className="px-5 py-12 text-center text-slate-500"
+                    >
                       此單位範圍目前尚未建立名冊資料（或無符合篩選條件之人員）。
                       {canEditProfiles && ' 可點右上角「新增名冊人員」開始建立並自動同步現員數據。'}
                     </td>
@@ -1463,12 +1490,12 @@ export function RosterModule({
             </div>
 
             <div className="p-6 space-y-4">
-              {/* 狀態五選一 */}
+              {/* 狀態六選一（含被俘） */}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-2">
                   人員最新狀態 *
                 </label>
-                <div className="grid grid-cols-5 gap-2">
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                   {PERSONNEL_STATES.map((st) => {
                     const selected = markStatus === st.key;
                     return (

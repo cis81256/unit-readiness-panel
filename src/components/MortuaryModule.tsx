@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   FileCheck2,
   Clock,
@@ -172,7 +172,7 @@ function printAnnex2Sheet(c: MortuaryCase, unitFullPath: string) {
     <tr>
       <td class="lbl">陣亡時間／座標</td>
       <td colspan="3">時間：${escapeHtml(formatDateTime(c.death_time))}<br/>地點／座標：${escapeHtml(c.death_location)}（${escapeHtml(coords)}）</td>
-      <td colspan="2">${chk(c.photo_recorded)} 已拍照存證（面容／名牌／座標）<br/>照片編號：${escapeHtml(c.photo_ref || '—')}${c.photo_data_url ? `<div style="margin-top:4px;"><img src="${c.photo_data_url}" alt="現場存證照片" style="max-height:66px;max-width:120px;border:1px solid #333;object-fit:cover;" /></div>` : ''}</td>
+      <td colspan="2">${chk(c.photo_recorded)} 已拍照存證（面容／名牌／座標）<br/>照片編號：${escapeHtml(c.photo_ref || '—')}${c.photo_data_url && c.photo_data_url.startsWith('data:image/') ? `<div style="margin-top:4px;"><img src="${escapeHtml(c.photo_data_url)}" alt="現場存證照片" style="max-height:66px;max-width:120px;border:1px solid #333;object-fit:cover;" /></div>` : ''}</td>
     </tr>
     <tr>
       <td class="lbl">遺體狀態／判定</td>
@@ -186,7 +186,7 @@ function printAnnex2Sheet(c: MortuaryCase, unitFullPath: string) {
     </tr>
     <tr>
       <td colspan="6">
-        ${chk(Boolean(b.cash_twd))} 現金：新臺幣 ${escapeHtml(b.cash_twd || '0')} 元（其他：${escapeHtml(b.cash_other || '無')}）<br/>
+        ${chk(Boolean(b.cash_twd && Number(b.cash_twd) > 0))} 現金：新臺幣 ${escapeHtml(b.cash_twd || '0')} 元（其他：${escapeHtml(b.cash_other || '無')}）<br/>
         ${chk(b.has_military_id || b.has_national_id || b.has_health_card || b.bank_card_count > 0)} 證件：${chk(b.has_military_id)} 軍人身分證　${chk(b.has_national_id)} 國民身分證　${chk(b.has_health_card)} 健保卡　金融／信用卡（共 ${escapeHtml(b.bank_card_count || 0)} 張）<br/>
         ${chk(Boolean(b.phone_desc || b.watch_desc))} 電子設備：手機（${escapeHtml(b.phone_desc || '無')}）　手錶／穿戴（${escapeHtml(b.watch_desc || '無')}）<br/>
         ${chk(Boolean(b.personal_items))} 個人物品：${escapeHtml(b.personal_items || '無')}<br/>
@@ -352,9 +352,16 @@ export function MortuaryModule({
   const [batchDriver, setBatchDriver] = useState('');
   const [batchPhone, setBatchPhone] = useState('');
   const [batchTemp, setBatchTemp] = useState('-18');
+  const [batchGeneratorOk, setBatchGeneratorOk] = useState(false);
+  const [batchNoMixing, setBatchNoMixing] = useState(false);
   const [carrierBatchOpen, setCarrierBatchOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedCaseIds(new Set());
+  }, [selectedUnitId]);
 
   const scopedUnits = useMemo(
     () => getScopedUnits(bundle.units, selectedUnitId),
@@ -393,10 +400,19 @@ export function MortuaryModule({
 
   const axes = useMemo(() => {
     const set = new Set<string>();
+    bundle.mortuaryHandoverPoints.forEach((h) => h.axis && set.add(h.axis));
     bundle.mortuaryColdChain.forEach((a) => a.axis && set.add(a.axis));
     bundle.mortuaryFacilities.forEach((f) => f.axis && set.add(f.axis));
     return Array.from(set);
-  }, [bundle.mortuaryColdChain, bundle.mortuaryFacilities]);
+  }, [bundle.mortuaryHandoverPoints, bundle.mortuaryColdChain, bundle.mortuaryFacilities]);
+
+  const filteredHandoverPoints = useMemo(
+    () =>
+      axisFilter === 'ALL'
+        ? bundle.mortuaryHandoverPoints
+        : bundle.mortuaryHandoverPoints.filter((h) => h.axis === axisFilter),
+    [bundle.mortuaryHandoverPoints, axisFilter]
+  );
 
   const filteredColdChain = useMemo(
     () =>
@@ -436,24 +452,24 @@ export function MortuaryModule({
     if (editingCase.destination_facility_id) {
       const fac = bundle.mortuaryFacilities.find((f) => f.id === editingCase.destination_facility_id);
       if (fac && !fac.allow_cold_chain_dropoff) {
-        setFeedback({
-          type: 'err',
-          text: `防呆攔截：「${fac.name}」為僅具納骨機能場地，嚴禁設為冷鏈車卸載目的地！請改選甲類或乙-1類場地。`,
-        });
+        const msg = `防呆攔截：「${fac.name}」為僅具納骨機能場地，嚴禁設為冷鏈車卸載目的地！請改選甲類或乙-1類場地。`;
+        setModalError(msg);
+        setFeedback({ type: 'err', text: msg });
         return;
       }
     }
 
     // 強制防呆 2：緊急臨時埋葬必須填寫旅長核定人
     if (editingCase.stage === 'temp_burial' && !editingCase.burial_approved_by.trim()) {
-      setFeedback({
-        type: 'err',
-        text: '依軍墓勤務 SOP，執行孤立緊急臨時埋葬須經旅長（或以上主官）核定，請填寫核定主官職稱與姓名。',
-      });
+      const msg =
+        '依軍墓勤務 SOP，執行孤立緊急臨時埋葬須經旅長（或以上主官）核定，請填寫核定主官職稱與姓名。';
+      setModalError(msg);
+      setFeedback({ type: 'err', text: msg });
       return;
     }
 
     setBusy(true);
+    setModalError(null);
     setFeedback(null);
     try {
       const unitName = getUnitFullPath(bundle.units, editingCase.unit_id);
@@ -465,10 +481,9 @@ export function MortuaryModule({
       });
       setEditingCase(null);
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : '儲存軍墓案件失敗',
-      });
+      const msg = err instanceof Error ? err.message : '儲存軍墓案件失敗';
+      setModalError(msg);
+      setFeedback({ type: 'err', text: msg });
     } finally {
       setBusy(false);
     }
@@ -558,12 +573,19 @@ export function MortuaryModule({
     const targets = scopedCases.filter((c) => selectedCaseIds.has(c.id));
     if (targets.length === 0) return;
 
+    if (batchStage === 'temp_burial') {
+      const msg =
+        '依軍墓勤務 SOP，孤立緊急臨時埋葬須逐案填報旅長以上主官核定資訊，不可透過批次派車設定。';
+      setModalError(msg);
+      setFeedback({ type: 'err', text: msg });
+      return;
+    }
+
     const fac = bundle.mortuaryFacilities.find((f) => f.id === batchFacId);
     if (fac && !fac.allow_cold_chain_dropoff) {
-      setFeedback({
-        type: 'err',
-        text: `防呆攔截：「${fac.name}」為乙-2 類僅納骨場地，嚴禁設為批次卸載目的地！`,
-      });
+      const msg = `防呆攔截：「${fac.name}」為乙-2 類僅納骨場地，嚴禁設為批次卸載目的地！`;
+      setModalError(msg);
+      setFeedback({ type: 'err', text: msg });
       return;
     }
 
@@ -571,6 +593,7 @@ export function MortuaryModule({
     const parsedTemp = batchTemp.trim() === '' ? null : Number(batchTemp);
 
     setBusy(true);
+    setModalError(null);
     setFeedback(null);
     try {
       const updatedList: MortuaryCase[] = targets.map((c) => ({
@@ -582,8 +605,6 @@ export function MortuaryModule({
         ...(batchDriver.trim() ? { carrier_driver: batchDriver.trim() } : {}),
         ...(batchPhone.trim() ? { carrier_phone: batchPhone.trim() } : {}),
         ...(parsedTemp !== null && Number.isFinite(parsedTemp) ? { cabin_temp_c: parsedTemp } : {}),
-        generator_ok: batchPlate.trim() ? true : c.generator_ok,
-        no_food_med_mixing: batchPlate.trim() ? true : c.no_food_med_mixing,
       }));
       const cnt = await batchSaveMortuaryCases(profile, bundle.units, updatedList);
       await onChanged();
@@ -594,7 +615,9 @@ export function MortuaryModule({
         text: `已完成 ${cnt} 筆軍墓案件批次派車與分流設定${fac ? `（目的地：${fac.name}）` : ''}`,
       });
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : '批次派工失敗' });
+      const msg = err instanceof Error ? err.message : '批次派工失敗';
+      setModalError(msg);
+      setFeedback({ type: 'err', text: msg });
     } finally {
       setBusy(false);
     }
@@ -602,11 +625,21 @@ export function MortuaryModule({
 
   async function handleCarrierBatchSignSubmit(e: FormEvent) {
     e.preventDefault();
-    const targets = scopedCases.filter((c) => selectedCaseIds.has(c.id));
+    const targets = scopedCases.filter(
+      (c) =>
+        selectedCaseIds.has(c.id) &&
+        ['handover_point', 'in_transit', 'civil_received'].includes(c.stage)
+    );
     if (targets.length === 0) return;
+    if (!batchGeneratorOk || !batchNoMixing) {
+      const msg = '請先完成勾選「獨立發電機／冷凍機組運作正常」與「未與糧水衛材混裝」檢核項目。';
+      setModalError(msg);
+      return;
+    }
     const parsedTemp = batchTemp.trim() === '' ? -18 : Number(batchTemp);
     const now = new Date().toISOString();
     setBusy(true);
+    setModalError(null);
     setFeedback(null);
     try {
       const updatedList: MortuaryCase[] = targets.map((c) => ({
@@ -616,11 +649,10 @@ export function MortuaryModule({
         carrier_signer_name: batchDriver.trim() || profile.display_name || c.carrier_signer_name,
         carrier_phone: batchPhone.trim() || c.carrier_phone,
         cabin_temp_c: Number.isFinite(parsedTemp) ? parsedTemp : -18,
-        generator_ok: true,
-        no_food_med_mixing: true,
+        generator_ok: batchGeneratorOk,
+        no_food_med_mixing: batchNoMixing,
         carrier_signed_at: now,
-        stage:
-          c.stage === 'handover_point' || c.stage === 'frontline' ? 'in_transit' : c.stage,
+        stage: c.stage === 'handover_point' ? 'in_transit' : c.stage,
       }));
       const cnt = await batchSaveMortuaryCases(profile, bundle.units, updatedList);
       await onChanged();
@@ -631,7 +663,9 @@ export function MortuaryModule({
         text: `已完成整車 ${cnt} 筆遺體批次簽收並啟運後送（車牌：${batchPlate || '未填'}）`,
       });
     } catch (err) {
-      setFeedback({ type: 'err', text: err instanceof Error ? err.message : '整車簽收失敗' });
+      const msg = err instanceof Error ? err.message : '整車簽收失敗';
+      setModalError(msg);
+      setFeedback({ type: 'err', text: msg });
     } finally {
       setBusy(false);
     }
@@ -675,8 +709,9 @@ export function MortuaryModule({
   // 僅顯示交接點座標／導航、點交單號、目的地、封袋核對與承運簽收欄
   // =========================================================================
   if (profile.is_civil_carrier) {
+    // 軍民資訊隔離：前線階段（frontline）之陣地與座標嚴禁暴露給民間承運商，僅顯示已進交接點之後送任務
     const carrierCases = scopedCases.filter((c) =>
-      ['frontline', 'handover_point', 'in_transit', 'civil_received'].includes(c.stage)
+      ['handover_point', 'in_transit', 'civil_received'].includes(c.stage)
     );
     return (
       <div className="space-y-4 sm:space-y-5 max-w-3xl mx-auto">
@@ -747,6 +782,9 @@ export function MortuaryModule({
                     onClick={() => {
                       setBatchDriver(profile.display_name || '');
                       setBatchTemp('-18');
+                      setBatchGeneratorOk(false);
+                      setBatchNoMixing(false);
+                      setModalError(null);
                       setCarrierBatchOpen(true);
                     }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold"
@@ -761,11 +799,10 @@ export function MortuaryModule({
             {carrierCases.map((c) => {
               const stageMeta = getMortuaryStageMeta(c.stage);
               const hp = bundle.mortuaryHandoverPoints.find((h) => h.id === c.handover_point_id);
-              const navUrl = buildGoogleMapsUrl(
-                hp?.latitude ?? c.death_lat,
-                hp?.longitude ?? c.death_lng,
-                c.handover_point_label || c.death_location
-              );
+              // 嚴格軍民隔離：僅以「軍民交接點」座標提供導航，絕不回退至前線陣亡座標
+              const navUrl = hp
+                ? buildGoogleMapsUrl(hp.latitude, hp.longitude, c.handover_point_label || hp.name)
+                : null;
               const signed = Boolean(c.carrier_signed_at);
 
               return (
@@ -811,9 +848,9 @@ export function MortuaryModule({
                       <div className="font-semibold text-white">
                         {c.handover_point_label || '待旅指揮所指定交接點'}
                       </div>
-                      {(hp?.mgrs || c.death_mgrs) && (
+                      {hp?.mgrs && (
                         <div className="text-[11px] font-mono text-slate-400">
-                          座標：{hp?.mgrs || c.death_mgrs}
+                          交接點座標：{hp.mgrs}
                         </div>
                       )}
                     </div>
@@ -857,8 +894,8 @@ export function MortuaryModule({
                             carrier_signer_name: c.carrier_signer_name || profile.display_name || '',
                             carrier_unit_name: c.carrier_unit_name || profile.title || '民間物動冷鏈車隊',
                             cabin_temp_c: c.cabin_temp_c ?? -18,
-                            generator_ok: c.generator_ok || true,
-                            no_food_med_mixing: c.no_food_med_mixing || true,
+                            generator_ok: c.generator_ok,
+                            no_food_med_mixing: c.no_food_med_mixing,
                           });
                         }}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition"
@@ -1090,8 +1127,31 @@ export function MortuaryModule({
                     />
                   </div>
                 </div>
-                <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 text-emerald-300">
-                  ✓ 確認本車獨立發電正常、未與糧水衛材混裝，並已核對車上 {selectedCaseIds.size} 具外部與遺物封袋編號無誤。
+                {modalError && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl border bg-rose-500/10 border-rose-500/40 text-rose-200 text-xs">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{modalError}</span>
+                  </div>
+                )}
+                <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-2 text-slate-200">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={batchGeneratorOk}
+                      onChange={(e) => setBatchGeneratorOk(e.target.checked)}
+                      className="rounded border-slate-600 bg-slate-900 text-sky-500"
+                    />
+                    <span>確認本車獨立發電機／冷凍機組運作正常</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={batchNoMixing}
+                      onChange={(e) => setBatchNoMixing(e.target.checked)}
+                      className="rounded border-slate-600 bg-slate-900 text-sky-500"
+                    />
+                    <span>確認未與糧水衛材混裝，並已核對車上 {selectedCaseIds.size} 具外部與遺物封袋編號無誤</span>
+                  </label>
                 </div>
               </div>
               <div className="px-5 py-3.5 bg-slate-950/80 border-t border-slate-800 flex items-center justify-end gap-2">
@@ -1818,7 +1878,7 @@ export function MortuaryModule({
               旅級軍民交接點清冊（視線隔離・單向進出）
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {bundle.mortuaryHandoverPoints.map((hp) => {
+              {filteredHandoverPoints.map((hp) => {
                 const stMeta = HP_STATUS_META[hp.status];
                 const mapUrl = buildGoogleMapsUrl(hp.latitude, hp.longitude, hp.location_desc);
                 return (
@@ -2034,7 +2094,10 @@ export function MortuaryModule({
               </div>
               <button
                 type="button"
-                onClick={() => setEditingCase(null)}
+                onClick={() => {
+                  setModalError(null);
+                  setEditingCase(null);
+                }}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
               >
                 <X className="w-5 h-5" />
@@ -2042,6 +2105,12 @@ export function MortuaryModule({
             </div>
 
             <div className="p-5 space-y-5 text-xs">
+              {modalError && (
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border bg-rose-500/10 border-rose-500/40 text-rose-200 text-xs">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{modalError}</span>
+                </div>
+              )}
               {/* 流程階段選擇 */}
               <div>
                 <label className="block font-semibold text-slate-200 mb-1.5">
@@ -2181,6 +2250,8 @@ export function MortuaryModule({
                           onClick={() =>
                             setEditingCase({
                               ...editingCase,
+                              photo_recorded: false,
+                              photo_ref: '',
                               photo_data_url: null,
                             })
                           }
@@ -2646,7 +2717,10 @@ export function MortuaryModule({
               </div>
               <button
                 type="button"
-                onClick={() => setBatchDispatchOpen(false)}
+                onClick={() => {
+                  setModalError(null);
+                  setBatchDispatchOpen(false);
+                }}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
               >
                 <X className="w-5 h-5" />
@@ -2654,6 +2728,12 @@ export function MortuaryModule({
             </div>
 
             <div className="p-5 space-y-3 text-xs">
+              {modalError && (
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border bg-rose-500/10 border-rose-500/40 text-rose-200 text-xs">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{modalError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-slate-300 mb-1">批次推進階段</label>
                 <select

@@ -7,7 +7,7 @@ import {
   canEditModule,
   formatDateTime,
   formatPercent,
-  getRateTone,
+  getEquipmentRateTone,
   getScopedUnits,
   getUnitFullPath,
 } from '../lib/format';
@@ -47,7 +47,7 @@ export function EquipmentModule({
   const scopedIds = new Set(scopedUnits.map((u) => u.id));
   const editable = canEditModule(profile, 'equipment');
 
-  // 四大類別彙總
+  // 五大類別彙總
   const categorySummary = EQUIPMENT_CATEGORIES.map((cat) => {
     const items = bundle.equipment.filter(
       (e) => scopedIds.has(e.unit_id) && e.category === cat.key
@@ -182,7 +182,7 @@ export function EquipmentModule({
       {/* 五大類別彙總卡片 */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {categorySummary.map((cat) => {
-          const tone = getRateTone(cat.pct);
+          const tone = getEquipmentRateTone(cat.pct);
           return (
             <div key={cat.key} className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
               <div className="flex items-center justify-between">
@@ -243,7 +243,7 @@ export function EquipmentModule({
           const unitOp = isEditing
             ? EQUIPMENT_CATEGORIES.reduce((s, c) => s + draft[c.key].operational_count, 0)
             : unitRows.reduce((s, r) => s + r.operational_count, 0);
-          const unitTone = getRateTone(calcPercent(unitOp, unitTotal));
+          const unitTone = getEquipmentRateTone(calcPercent(unitOp, unitTotal));
 
           const latestUpdated = unitRows
             .map((r) => r.updated_at)
@@ -344,7 +344,7 @@ export function EquipmentModule({
                         : row.operational_count;
                       const activeNotes = isEditing ? draft[row.category].notes : row.notes;
                       const pct = calcPercent(activeOp, activeTotal);
-                      const tone = getRateTone(pct);
+                      const tone = getEquipmentRateTone(pct);
 
                       return (
                         <tr key={row.category} className="hover:bg-slate-800/30">
