@@ -406,7 +406,7 @@ export function Layout({
           </div>
         </header>
 
-        <main className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 max-w-[1680px] w-full mx-auto">
           {children}
         </main>
       </div>

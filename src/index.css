@@ -7,10 +7,41 @@
     color-scheme: dark;
   }
 
+  /* 依螢幕尺寸等比放大全站基準字級（保留手機版緊湊排版，大幅提升平板／桌機／簡報投影判讀清晰度） */
+  html {
+    font-size: 16px;
+  }
+
+  @media (min-width: 768px) {
+    html {
+      font-size: 17px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    html {
+      font-size: 18px;
+    }
+  }
+
+  @media (min-width: 1400px) {
+    html {
+      font-size: 19px;
+    }
+  }
+
+  @media (min-width: 1800px) {
+    html {
+      font-size: 20px;
+    }
+  }
+
   body {
     font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
     background-color: #020617;
     color: #f1f5f9;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
   }
 
   select,
@@ -52,4 +83,16 @@
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* 將固定像素微字體轉為 rem 等比縮放，避免高解析度螢幕上徽章與副標過小難判讀 */
+@layer utilities {
+  .text-\[10px\] {
+    font-size: 0.72rem;
+    line-height: 1.05rem;
+  }
+  .text-\[11px\] {
+    font-size: 0.78rem;
+    line-height: 1.15rem;
+  }
 }
