@@ -53,7 +53,7 @@ export function LoginPage() {
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              單位戰力與編現管理面板
+              勤務支援管理系統
             </h1>
             <p className="mt-3 text-sm text-slate-400 leading-relaxed">
               整合多單位「單位編現」、「現員狀態」、「人員名冊」、「主戰裝備」、「人事報表」、「野戰檢傷」與「軍墓勤務」即時回報與統計，搭配模組別與單位別細粒度權限控管。

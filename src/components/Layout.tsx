@@ -170,7 +170,7 @@ export function Layout({
             <Shield className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-sm font-bold text-white leading-tight">戰力編現面板</div>
+            <div className="text-sm font-bold text-white leading-tight">勤務支援管理系統</div>
             <div className="text-[11px] text-slate-400 mt-0.5">
               {isDemoMode ? '離線展示模式' : 'Supabase 雲端同步'}
             </div>
