@@ -17,9 +17,16 @@ import {
   RefreshCw,
   RotateCcw,
   Filter,
+  Tag,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { buildUnitTreeList, canEditModule, canManageUnits, canManageUsers, canViewModule } from '../lib/format';
+import {
+  APP_RELEASE_DATE,
+  APP_VERSION,
+  CHANGELOG_ENTRIES,
+  VERSIONING_POLICY,
+} from '../lib/version';
 import type { NavTab, Unit } from '../types';
 
 interface LayoutProps {
@@ -49,6 +56,7 @@ export function Layout({
 }: LayoutProps) {
   const { profile, signOut, isDemoMode } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
 
   const isCivilCarrier = Boolean(profile?.is_civil_carrier);
   const isMedic = Boolean(profile?.is_medic);
@@ -170,7 +178,17 @@ export function Layout({
             <Shield className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-sm font-bold text-white leading-tight">勤務支援管理系統</div>
+            <div className="flex items-center gap-2">
+              <div className="text-sm font-bold text-white leading-tight">勤務支援管理系統</div>
+              <button
+                type="button"
+                onClick={() => setChangelogOpen(true)}
+                title="檢視系統版本與更新紀錄"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[10px] font-mono font-semibold text-sky-300 transition"
+              >
+                {APP_VERSION}
+              </button>
+            </div>
             <div className="text-[11px] text-slate-400 mt-0.5">
               {isDemoMode ? '離線展示模式' : 'Supabase 雲端同步'}
             </div>
@@ -410,6 +428,107 @@ export function Layout({
           {children}
         </main>
       </div>
+
+      {/* 系統版本與更新紀錄彈窗 */}
+      {changelogOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setChangelogOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-900/95">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+                  <Tag className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    系統版本與更新紀錄
+                    <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-xs font-mono text-sky-300">
+                      {APP_VERSION}
+                    </span>
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    最近發佈日期：{APP_RELEASE_DATE}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChangelogOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                aria-label="關閉更新紀錄"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 text-xs text-slate-300 leading-relaxed">
+                {VERSIONING_POLICY}
+              </div>
+
+              <div className="space-y-3">
+                {CHANGELOG_ENTRIES.map((entry, idx) => {
+                  const badgeStyle =
+                    entry.category === 'major'
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                      : entry.category === 'minor'
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                        : 'bg-sky-500/15 text-sky-300 border-sky-500/35';
+                  const categoryLabel =
+                    entry.category === 'major'
+                      ? '主版升級'
+                      : entry.category === 'minor'
+                        ? '功能擴充'
+                        : '修訂優化';
+
+                  return (
+                    <div
+                      key={entry.version}
+                      className={`rounded-xl border p-4 ${
+                        idx === 0
+                          ? 'bg-sky-950/25 border-sky-500/35'
+                          : 'bg-slate-950/50 border-slate-800'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-bold text-white">
+                            {entry.version}
+                          </span>
+                          <span
+                            className={`text-[11px] px-2 py-0.5 rounded-md border font-medium ${badgeStyle}`}
+                          >
+                            {categoryLabel}
+                          </span>
+                          {idx === 0 && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-200 font-medium">
+                              目前版本
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs font-mono text-slate-400">{entry.date}</span>
+                      </div>
+                      <div className="mt-1.5 text-sm font-semibold text-slate-100">
+                        {entry.title}
+                      </div>
+                      <ul className="mt-2 space-y-1 text-xs text-slate-300 list-disc list-inside leading-relaxed">
+                        {entry.highlights.map((item, i) => (
+                          <li key={i}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

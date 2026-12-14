@@ -1,0 +1,102 @@
+export type ReleaseCategory = 'major' | 'minor' | 'patch';
+
+export interface ChangelogEntry {
+  version: string;
+  date: string;
+  category: ReleaseCategory;
+  title: string;
+  highlights: string[];
+}
+
+/** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
+export const APP_VERSION = 'v2.4.0';
+export const APP_RELEASE_DATE = '2026-12-15';
+
+export const VERSIONING_POLICY =
+  '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
+
+export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.4.0',
+    date: '2026-12-15',
+    category: 'minor',
+    title: '年籍冊一鍵匯入／匯出、詞綴檢核與版本管理體系',
+    highlights: [
+      '新增 28 欄標準年籍冊一鍵匯入／匯出（.xlsx / .csv），匯入時保留既有血型、緊急聯絡人、傷亡狀態與座標。',
+      '新增 15 欄 [代碼]名稱 詞綴與 4 欄民國年日期格式自動檢核，並支援現有資料庫詞綴巡檢。',
+      '建立專案語意化版本號體系（v2.4.0）、CHANGELOG.md 與系統內建版本更新紀錄檢視視窗。',
+    ],
+  },
+  {
+    version: 'v2.3.0',
+    date: '2026-12-14',
+    category: 'minor',
+    title: '留守業務預警與離線軍用方格座標轉換器',
+    highlights: [
+      '擴充留守業務模組：紀錄家屬通知歷程並提供保險／撫卹核發時程自動預警提醒。',
+      '新增純前端離線方格座標轉換器，支援 1:50,000（UTM 6 碼）、1:25,000（8 碼）、10 碼及 MGRS 與經緯度雙向換算。',
+    ],
+  },
+  {
+    version: 'v2.2.0',
+    date: '2026-12-14',
+    category: 'minor',
+    title: '四大戰時 S1 人事教範勤務模組',
+    highlights: [
+      '新增戰場散兵收容、查核與歸建管制。',
+      '新增戰俘俘獲清查與「4 小時內」後送倒數警示管制。',
+      '新增被難（被俘）歸來人員處置與歸隊管制、聯兵旅人事判斷與計畫作為。',
+    ],
+  },
+  {
+    version: 'v2.1.0',
+    date: '2026-12-14',
+    category: 'minor',
+    title: '殯儀館冷凍櫃即時量能監控模組',
+    highlights: [
+      '整合桃園館（246 櫃）與中壢館（110 櫃）即時空櫃量能，每 30 分鐘自動排程更新。',
+      '實作三色飽和度燈號與來源異常容錯保護，嚴格去識別化不儲存任何個資，並提供獨立戰情頁。',
+    ],
+  },
+  {
+    version: 'v2.0.0',
+    date: '2026-12-14',
+    category: 'major',
+    title: '更名「勤務支援管理系統」與全站體檢升級',
+    highlights: [
+      '系統正式由「戰力編現面板」更名為「勤務支援管理系統」。',
+      '全站響應式放大字體比例，提升桌機與指揮所大螢幕判讀清晰度。',
+      '完成全站體檢修復：總覽補齊被俘人數統計、強化角色權限隔離與輪詢穩定性。',
+    ],
+  },
+  {
+    version: 'v1.3.0',
+    date: '2026-12-10',
+    category: 'minor',
+    title: '人事報表作業、野戰檢傷分類與大量傷亡批次處理',
+    highlights: [
+      '新增戰鬥人員日報表、兵員補充申請與獨立人事作業權限控管。',
+      '新增醫護專用野戰檢傷工作台、大量傷亡批次標記與現場存證拍照上傳。',
+    ],
+  },
+  {
+    version: 'v1.2.0',
+    date: '2026-12-08',
+    category: 'minor',
+    title: '旅級軍墓勤務與冷鏈管制模組',
+    highlights: [
+      '新增死亡自動立案與指揮所即時警示、24 小時離場倒數與三段式遺體點交管制。',
+      '建立冷鏈車隊、交接點與民間承運商隔離帳號視圖。',
+    ],
+  },
+  {
+    version: 'v1.0.0',
+    date: '2026-12-03',
+    category: 'major',
+    title: '初版系統上線',
+    highlights: [
+      '建立旅／營／連多階層戰力總覽、單位編現、現員狀態、主戰裝備（含無人機）與單位人員名冊。',
+      '整合 Google Maps／ATAK CoT 定位、細粒度使用者權限管理與系統異動稽核紀錄。',
+    ],
+  },
+];
