@@ -857,6 +857,57 @@ export interface BrigadeS1Plan {
   updated_at: string;
 }
 
+/** 留守業務：家屬通知紀錄與軍保／團保／撫卹核發時程提醒（教範 第十一章第六節） */
+export type RearIncidentType = 'deceased' | 'severe_injury' | 'missing' | 'captured';
+export type BenefitStage = 'pending' | 'submitted' | 'approved' | 'paid';
+export type FamilyNotifyChannel = 'phone' | 'in_person' | 'reserve_office' | 'written';
+
+export interface FamilyNotificationLog {
+  id: string;
+  notified_at: string;
+  channel: FamilyNotifyChannel;
+  contact_person: string;
+  officer_name: string;
+  outcome: 'reached' | 'no_answer' | 'visited';
+  summary: string;
+}
+
+export interface RearAffairsCase {
+  id: string;
+  case_no: string;
+  roster_id: string | null;
+  unit_id: string | null;
+  unit_name: string;
+  rank: string;
+  person_name: string;
+  service_no: string;
+  incident_type: RearIncidentType;
+  incident_date: string;
+  family_contact_name: string;
+  family_contact_relation: string;
+  family_contact_phone: string;
+  family_notified: boolean;
+  first_notified_at: string | null;
+  notification_logs: FamilyNotificationLog[];
+  reserve_office_name: string;
+  mil_insurance_status: BenefitStage;
+  mil_insurance_due: string | null; // YYYY-MM-DD
+  mil_insurance_paid_at: string | null;
+  group_insurance_status: BenefitStage;
+  group_insurance_due: string | null;
+  group_insurance_paid_at: string | null;
+  pension_status: BenefitStage;
+  pension_due: string | null;
+  pension_paid_at: string | null;
+  salary_allotment_done: boolean;
+  belongings_returned: boolean;
+  shrine_or_cemetery_note: string;
+  notes: string;
+  recorded_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DashboardBundle {
   units: Unit[];
   manning: UnitManning[];
@@ -875,6 +926,7 @@ export interface DashboardBundle {
   powRecords: PowRecord[];
   returneeCases: ReturneeCase[];
   brigadeS1Plans: BrigadeS1Plan[];
+  rearAffairsCases: RearAffairsCase[];
 }
 
 export interface DemoAccountPreset {

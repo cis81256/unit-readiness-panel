@@ -18,8 +18,10 @@ import {
   ShieldAlert,
   UserCheck,
   BookOpen,
+  HeartHandshake,
 } from 'lucide-react';
 import { S1WartimeOpsTabs, type S1WartimeTabKey } from './S1WartimeOpsTabs';
+import { RearAffairsTab } from './RearAffairsTab';
 import {
   deleteDailyCombatReport,
   deleteReplacementRequest,
@@ -63,7 +65,7 @@ interface S1OpsModuleProps {
   onChanged: () => Promise<void>;
 }
 
-type S1SubTab = 'daily_report' | 'replacement' | S1WartimeTabKey;
+type S1SubTab = 'daily_report' | 'replacement' | S1WartimeTabKey | 'rear_affairs';
 
 const STATUS_BADGE: Record<S1DocStatus, { label: string; cls: string }> = {
   draft: { label: '調製中', cls: 'bg-slate-800 text-slate-300 border-slate-700' },
@@ -667,8 +669,29 @@ export function S1OpsModule({
             <BookOpen className="w-3.5 h-3.5" />
             旅人事判斷／計畫 ({bundle.brigadeS1Plans.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('rear_affairs')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              subTab === 'rear_affairs'
+                ? 'bg-amber-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <HeartHandshake className="w-3.5 h-3.5" />
+            留守家屬／撫卹提醒 ({bundle.rearAffairsCases.length})
+          </button>
         </div>
       </div>
+
+      {subTab === 'rear_affairs' && (
+        <RearAffairsTab
+          profile={profile}
+          bundle={bundle}
+          selectedUnitId={selectedUnitId}
+          onChanged={onChanged}
+        />
+      )}
 
       {(subTab === 'straggler' ||
         subTab === 'pow' ||

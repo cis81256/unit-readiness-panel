@@ -13,6 +13,7 @@ import {
   type PersonnelStatus,
   type PersonnelStatusEvent,
   type PowRecord,
+  type RearAffairsCase,
   type ReplacementRequest,
   type ReturneeCase,
   type RosterMember,
@@ -41,6 +42,7 @@ export interface DemoStore {
   powRecords: PowRecord[];
   returneeCases: ReturneeCase[];
   brigadeS1Plans: BrigadeS1Plan[];
+  rearAffairsCases: RearAffairsCase[];
   users: UserProfile[];
   auditLogs: AuditLog[];
 }
@@ -1503,6 +1505,7 @@ export function createInitialDemoStore(): DemoStore {
     powRecords: [],
     returneeCases: [],
     brigadeS1Plans: [],
+    rearAffairsCases: [],
     users: DEMO_ACCOUNT_PRESETS.map((p) => ({ ...p.profile })),
     auditLogs,
   };

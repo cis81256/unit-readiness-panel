@@ -4,6 +4,7 @@ import {
   type BrigadeS1Plan,
   type DailyCombatReport,
   type PowRecord,
+  type RearAffairsCase,
   type ReplacementRequest,
   type ReturneeCase,
   type StragglerCase,
@@ -615,6 +616,93 @@ export function printBrigadeS1Plan(doc: BrigadeS1Plan) {
   <div class="foot">
     <span>調製人：${esc(doc.prepared_by_name || '—')}</span>
     <span>旅人事官／主官核定：${esc(doc.reviewed_by_name || '__________')}</span>
+  </div>
+</body></html>`;
+  openPrintWindow(html);
+}
+
+/** 列印 8：聯兵旅留守業務家屬通知暨保險撫卹核發管制表（教範 第十一章第六節） */
+export function printRearAffairsSheet(c: RearAffairsCase) {
+  const incMap: Record<RearAffairsCase['incident_type'], string> = {
+    deceased: '陣亡／死亡',
+    severe_injury: '重傷／身心障礙',
+    missing: '失蹤',
+    captured: '被俘',
+  };
+  const stageMap: Record<RearAffairsCase['mil_insurance_status'], string> = {
+    pending: '尚未申辦',
+    submitted: '已送件留守處',
+    approved: '核定中',
+    paid: '已核發結案',
+  };
+  const chMap = {
+    phone: '電話通知',
+    in_person: '幹部親訪',
+    reserve_office: '縣市後備協訪',
+    written: '書面通報',
+  };
+  const outMap = {
+    reached: '已聯繫通知',
+    no_answer: '未接／待重聯',
+    visited: '已完成親訪慰問',
+  };
+  const chk = (v: boolean) => (v ? '☑' : '☐');
+  const logsHtml =
+    c.notification_logs.length === 0
+      ? '<tr><td colspan="5" style="text-align:center;color:#666;">尚無家屬聯繫紀錄</td></tr>'
+      : c.notification_logs
+          .map(
+            (l) => `<tr>
+              <td>${esc(formatDateTime(l.notified_at))}</td>
+              <td>${esc(chMap[l.channel])}</td>
+              <td>${esc(l.contact_person)}</td>
+              <td>${esc(outMap[l.outcome])}（${esc(l.officer_name)}）</td>
+              <td style="white-space:pre-wrap;">${esc(l.summary)}</td>
+            </tr>`
+          )
+          .join('');
+
+  const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"/>
+<title>留守業務家屬通知暨撫卹管制表_${esc(c.case_no)}</title>
+<style>
+  @page { size: A4 portrait; margin: 1.4cm; }
+  body { font-family: "DFKai-SB","標楷體","Microsoft JhengHei",serif; color:#000; font-size: 10.5pt; line-height: 1.45; }
+  .toolbar { text-align:right; margin-bottom:8px; font-family:"Microsoft JhengHei",sans-serif; }
+  .toolbar button { padding:6px 14px; background:#0284c7; color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  @media print { .toolbar { display:none; } }
+  h1 { text-align:center; font-size:16pt; letter-spacing:2px; margin:4px 0 10px; }
+  table { width:100%; border-collapse:collapse; border:1.6px solid #000; margin-bottom:10px; }
+  th, td { border:1px solid #000; padding:5px 7px; vertical-align:top; }
+  th { background:#eef2f7; text-align:left; }
+  .banner { background:#d9d9d9; font-weight:bold; text-align:center; }
+</style></head><body>
+  <div class="toolbar"><button onclick="window.print()">列印 ／ 另存 PDF</button></div>
+  <h1>聯兵旅留守業務 — 家屬通知暨保險撫卹核發管制表</h1>
+  <table>
+    <tr><th style="width:18%">管制單號</th><td style="width:32%">${esc(c.case_no)}</td><th style="width:18%">事故類別</th><td><strong>${esc(incMap[c.incident_type])}</strong></td></tr>
+    <tr><th>級職／姓名</th><td>${esc(c.rank)} <strong>${esc(c.person_name)}</strong>（${esc(c.service_no || '—')}）</td><th>所屬單位</th><td>${esc(c.unit_name)}</td></tr>
+    <tr><th>事故時間</th><td>${esc(formatDateTime(c.incident_date))}</td><th>協辦後備單位</th><td>${esc(c.reserve_office_name || '縣市後備指揮部')}</td></tr>
+    <tr><th>家屬聯絡人</th><td>${esc(c.family_contact_name || '—')}（${esc(c.family_contact_relation || '家屬')}）</td><th>聯絡電話</th><td>${esc(c.family_contact_phone || '—')}</td></tr>
+    <tr><th>首次通知狀態</th><td colspan="3">${chk(c.family_notified)} 已完成家屬首次通知（時間：${esc(formatDateTime(c.first_notified_at))}）</td></tr>
+  </table>
+
+  <table>
+    <tr><td colspan="4" class="banner">保險與撫卹核發時程管制（教範 第十一章第六節）</td></tr>
+    <tr><th style="width:26%">權益給付項目</th><th style="width:24%">辦理狀態</th><th style="width:25%">應核發／追蹤期限</th><th style="width:25%">實際核發日期</th></tr>
+    <tr><td>軍人保險（軍保給付）</td><td>${esc(stageMap[c.mil_insurance_status])}</td><td>${esc(c.mil_insurance_due || '—')}</td><td>${esc(c.mil_insurance_paid_at || '—')}</td></tr>
+    <tr><td>國軍官兵團體意外保險</td><td>${esc(stageMap[c.group_insurance_status])}</td><td>${esc(c.group_insurance_due || '—')}</td><td>${esc(c.group_insurance_paid_at || '—')}</td></tr>
+    <tr><td>軍人撫卹（撫卹金／旌忠狀）</td><td>${esc(stageMap[c.pension_status])}</td><td>${esc(c.pension_due || '—')}</td><td>${esc(c.pension_paid_at || '—')}</td></tr>
+    <tr><th>其他留守權益</th><td colspan="3">${chk(c.salary_allotment_done)} 官兵留薪處理完成　${chk(c.belongings_returned)} 個人遺物發還家屬　忠烈祠／軍人公墓註記：${esc(c.shrine_or_cemetery_note || '—')}</td></tr>
+  </table>
+
+  <table>
+    <tr><td colspan="5" class="banner">家屬通知與慰問聯繫紀錄</td></tr>
+    <tr><th style="width:18%">聯繫時間</th><th style="width:14%">方式</th><th style="width:14%">聯繫對象</th><th style="width:20%">結果／承辦幹部</th><th>聯繫紀要</th></tr>
+    ${logsHtml}
+  </table>
+  <div style="font-size:9.5pt;display:flex;justify-content:space-between;">
+    <span>承辦人：${esc(c.recorded_by_name || '—')}</span>
+    <span>備註：${esc(c.notes || '無')}</span>
   </div>
 </body></html>`;
   openPrintWindow(html);

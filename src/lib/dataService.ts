@@ -27,6 +27,7 @@ import {
   type PersonnelStatus,
   type PersonnelStatusEvent,
   type PowRecord,
+  type RearAffairsCase,
   type ReplacementRequest,
   type ReturneeCase,
   type RosterMember,
@@ -57,6 +58,7 @@ export function loadDemoStore(): DemoStore {
         if (!Array.isArray(parsed.powRecords)) parsed.powRecords = [];
         if (!Array.isArray(parsed.returneeCases)) parsed.returneeCases = [];
         if (!Array.isArray(parsed.brigadeS1Plans)) parsed.brigadeS1Plans = [];
+        if (!Array.isArray(parsed.rearAffairsCases)) parsed.rearAffairsCases = [];
         return parsed;
       }
     }
@@ -201,6 +203,7 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       powRes,
       returneeRes,
       s1PlanRes,
+      rearAffairsRes,
     ] = await Promise.all([
       supabase
         .from('units')
@@ -295,6 +298,13 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
             .order('created_at', { ascending: false })
             .limit(60)
         : Promise.resolve({ data: [] as BrigadeS1Plan[], error: null }),
+      canViewModule(profile, 's1_ops')
+        ? supabase
+            .from('rear_affairs_cases')
+            .select('*')
+            .order('incident_date', { ascending: false })
+            .limit(120)
+        : Promise.resolve({ data: [] as RearAffairsCase[], error: null }),
     ]);
 
     if (unitsRes.error) throw new Error(`讀取單位清單失敗：${unitsRes.error.message}`);
@@ -327,6 +337,7 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       powRecords: powRes.error ? [] : ((powRes.data ?? []) as PowRecord[]),
       returneeCases: returneeRes.error ? [] : ((returneeRes.data ?? []) as ReturneeCase[]),
       brigadeS1Plans: s1PlanRes.error ? [] : ((s1PlanRes.data ?? []) as BrigadeS1Plan[]),
+      rearAffairsCases: rearAffairsRes.error ? [] : ((rearAffairsRes.data ?? []) as RearAffairsCase[]),
     };
   }
 
@@ -376,6 +387,7 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
     powRecords: canViewModule(profile, 's1_ops') ? [...(store.powRecords ?? [])] : [],
     returneeCases: canViewModule(profile, 's1_ops') ? [...(store.returneeCases ?? [])] : [],
     brigadeS1Plans: canViewModule(profile, 's1_ops') ? [...(store.brigadeS1Plans ?? [])] : [],
+    rearAffairsCases: canViewModule(profile, 's1_ops') ? [...(store.rearAffairsCases ?? [])] : [],
   };
 }
 
@@ -1882,5 +1894,65 @@ export async function deleteBrigadeS1Plan(actor: UserProfile, doc: BrigadeS1Plan
     unit_id: doc.unit_id,
     unit_name: doc.unit_name || '模擬聯兵旅',
     summary: `刪除編號 ${doc.doc_no}（${doc.title}）`,
+  });
+}
+
+export async function saveRearAffairsCase(
+  actor: UserProfile,
+  item: RearAffairsCase
+): Promise<void> {
+  const now = new Date().toISOString();
+  const payload: RearAffairsCase = {
+    ...item,
+    id: item.id || genId(),
+    recorded_by_name: item.recorded_by_name || actor.display_name || actor.email,
+    updated_at: now,
+    created_at: item.created_at || now,
+  };
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('rear_affairs_cases')
+      .upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(`儲存留守業務管制案件失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const list = store.rearAffairsCases ?? [];
+    const idx = list.findIndex((x) => x.id === payload.id);
+    if (idx >= 0) list[idx] = payload;
+    else list.unshift(payload);
+    store.rearAffairsCases = list;
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '留守業務家屬通知與撫卹管制',
+    unit_id: payload.unit_id,
+    unit_name: payload.unit_name || '留守業務執行單位',
+    summary: `單號 ${payload.case_no}｜${payload.rank} ${payload.person_name}（家屬通知：${payload.family_notified ? '已完成' : '未通知'}／撫卹：${payload.pension_status}）`,
+  });
+}
+
+export async function deleteRearAffairsCase(
+  actor: UserProfile,
+  item: RearAffairsCase
+): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('rear_affairs_cases').delete().eq('id', item.id);
+    if (error) throw new Error(`刪除留守業務管制案件失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    store.rearAffairsCases = (store.rearAffairsCases ?? []).filter((x) => x.id !== item.id);
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '刪除留守業務管制紀錄',
+    unit_id: item.unit_id,
+    unit_name: item.unit_name || '留守業務執行單位',
+    summary: `刪除留守單號 ${item.case_no}（${item.person_name}）`,
   });
 }

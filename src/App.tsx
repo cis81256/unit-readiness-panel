@@ -117,6 +117,7 @@ function AuthenticatedWorkspace() {
     powRecords: [],
     returneeCases: [],
     brigadeS1Plans: [],
+    rearAffairsCases: [],
   });
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
