@@ -32,8 +32,15 @@ FACILITIES: list[dict[str, str]] = [
     {
         "id": "taoyuan-main",
         "facility": "桃園市政府殯葬管理所－桃園館",
-        "region": "桃園市",
+        "region": "桃園市・桃園區",
         "url": "https://taoyuanfuneral.tycg.gov.tw/Qdata/taoyuan-page7.aspx",
+        "parser": "taoyuan_aspx_table",
+    },
+    {
+        "id": "taoyuan-chungli",
+        "facility": "桃園市政府殯葬管理所－中壢館",
+        "region": "桃園市・中壢區",
+        "url": "https://taoyuanfuneral.tycg.gov.tw/Qdata/chungli-page7.ASPX",
         "parser": "taoyuan_aspx_table",
     },
 ]
