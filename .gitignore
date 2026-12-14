@@ -10,5 +10,9 @@ git_push.ps1
 git_push.bat
 *.pdf
 *.docx
+*.xlsx
+*.xls
+*.pptx
 陸軍人事教範.md
+殯儀館監測規格.md
 package-lock.json

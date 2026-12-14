@@ -1956,3 +1956,151 @@ export async function deleteRearAffairsCase(
     summary: `刪除留守單號 ${item.case_no}（${item.person_name}）`,
   });
 }
+
+/** 批次匯入年籍冊至人員名冊資料庫（依兵籍代碼或同單位姓名自動比對更新，保留既有血型、緊急聯絡人與狀態） */
+export async function importNianjiRosterBatch(
+  actor: UserProfile,
+  units: Unit[],
+  existingRoster: RosterMember[],
+  entries: {
+    unit_id: string;
+    full_name: string;
+    service_no: string;
+    rank: string;
+    duty_title: string;
+    mos_specialty: string;
+    birth_date: string;
+    extra_data: Record<string, string>;
+  }[]
+): Promise<{ inserted: number; updated: number }> {
+  const ts = new Date().toISOString();
+  let inserted = 0;
+  let updated = 0;
+  const touchedUnitIds = new Set<string>();
+
+  if (isSupabaseConfigured && supabase) {
+    for (const item of entries) {
+      const match =
+        (item.service_no
+          ? existingRoster.find(
+              (r) =>
+                r.unit_id === item.unit_id &&
+                r.service_no.trim().toUpperCase() === item.service_no.trim().toUpperCase()
+            )
+          : undefined) ||
+        existingRoster.find(
+          (r) => r.unit_id === item.unit_id && r.full_name.trim() === item.full_name.trim()
+        );
+
+      if (match) {
+        const { error } = await supabase
+          .from('personnel_roster')
+          .update({
+            rank: item.rank || match.rank,
+            duty_title: item.duty_title || match.duty_title,
+            mos_specialty: item.mos_specialty || match.mos_specialty,
+            birth_date: item.birth_date || match.birth_date,
+            service_no: item.service_no || match.service_no,
+            extra_data: { ...(match.extra_data ?? {}), ...item.extra_data },
+            updated_by: actor.id,
+          })
+          .eq('id', match.id);
+        if (error) throw new Error(`更新名冊人員「${item.full_name}」失敗：${error.message}`);
+        updated++;
+      } else {
+        const { error } = await supabase.from('personnel_roster').insert({
+          unit_id: item.unit_id,
+          rank: item.rank,
+          duty_title: item.duty_title,
+          full_name: item.full_name,
+          mos_specialty: item.mos_specialty,
+          blood_type: '未知',
+          birth_date: item.birth_date,
+          service_no: item.service_no,
+          emergency_contact: '',
+          extra_data: item.extra_data,
+          status: 'alive',
+          status_changed_at: ts,
+          location_name: '',
+          latitude: null,
+          longitude: null,
+          mgrs: '',
+          status_notes: '',
+          updated_by: actor.id,
+        });
+        if (error) throw new Error(`新增名冊人員「${item.full_name}」失敗：${error.message}`);
+        inserted++;
+      }
+      touchedUnitIds.add(item.unit_id);
+    }
+  } else {
+    const store = loadDemoStore();
+    for (const item of entries) {
+      const idx = store.roster.findIndex(
+        (r) =>
+          r.unit_id === item.unit_id &&
+          ((item.service_no &&
+            r.service_no.trim().toUpperCase() === item.service_no.trim().toUpperCase()) ||
+            r.full_name.trim() === item.full_name.trim())
+      );
+      if (idx >= 0) {
+        const prev = store.roster[idx];
+        store.roster[idx] = {
+          ...prev,
+          rank: item.rank || prev.rank,
+          duty_title: item.duty_title || prev.duty_title,
+          mos_specialty: item.mos_specialty || prev.mos_specialty,
+          birth_date: item.birth_date || prev.birth_date,
+          service_no: item.service_no || prev.service_no,
+          extra_data: { ...(prev.extra_data ?? {}), ...item.extra_data },
+          updated_by: actor.id,
+          updated_at: ts,
+        };
+        updated++;
+      } else {
+        store.roster.push({
+          id: genId(),
+          unit_id: item.unit_id,
+          rank: item.rank,
+          duty_title: item.duty_title,
+          full_name: item.full_name,
+          mos_specialty: item.mos_specialty,
+          blood_type: '未知',
+          birth_date: item.birth_date,
+          service_no: item.service_no,
+          emergency_contact: '',
+          extra_data: item.extra_data,
+          status: 'alive',
+          status_changed_at: ts,
+          location_name: '',
+          latitude: null,
+          longitude: null,
+          mgrs: '',
+          status_notes: '',
+          updated_by: actor.id,
+          created_at: ts,
+          updated_at: ts,
+        });
+        inserted++;
+      }
+      touchedUnitIds.add(item.unit_id);
+    }
+    for (const uid of touchedUnitIds) {
+      recalcDemoUnitFromRoster(store, uid, actor.id);
+    }
+    saveDemoStore(store);
+  }
+
+  const firstUnit = units.find((u) => touchedUnitIds.has(u.id));
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 'roster',
+    action: '匯入年籍冊',
+    unit_id: firstUnit?.id ?? null,
+    unit_name: firstUnit?.name ?? '多單位年籍冊',
+    summary: `年籍冊批次匯入完成：新增 ${inserted} 員、更新 ${updated} 員（涵蓋 ${touchedUnitIds.size} 個單位）`,
+  });
+
+  return { inserted, updated };
+}

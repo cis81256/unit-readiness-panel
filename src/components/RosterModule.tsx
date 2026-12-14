@@ -24,6 +24,9 @@ import {
   CheckSquare,
   Square,
   Users,
+  FileSpreadsheet,
+  Upload,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   batchMarkRosterStatus,
@@ -33,7 +36,9 @@ import {
   updateRosterMemberProfile,
   type RosterProfileInput,
 } from '../lib/dataService';
+import { exportNianjiWorkbook } from '../lib/nianjiExcel';
 import { MilitaryGridInput } from './MilitaryGridInput';
+import { NianjiImportModal } from './NianjiImportModal';
 import {
   buildAtakCotXml,
   buildGoogleMapsUrl,
@@ -138,12 +143,16 @@ export function RosterModule({
     subtitle: string;
   } | null>(null);
 
+  // 年籍冊匯入與詞綴檢核彈窗
+  const [nianjiModalMode, setNianjiModalMode] = useState<'import' | 'audit' | null>(null);
+
   const scopedUnits = useMemo(
     () => getScopedUnits(bundle.units, selectedUnitId),
     [bundle.units, selectedUnitId]
   );
   const scopedIds = useMemo(() => new Set(scopedUnits.map((u) => u.id)), [scopedUnits]);
   const unitTree = useMemo(() => buildUnitTreeList(bundle.units), [bundle.units]);
+  const unitMap = useMemo(() => new Map(bundle.units.map((u) => [u.id, u])), [bundle.units]);
 
   const canEditProfiles = canEditModule(profile, 'roster');
   const canMarkStatusGlobal =
@@ -607,6 +616,48 @@ export function RosterModule({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canEditProfiles && (
+            <button
+              type="button"
+              onClick={() => {
+                setFeedback(null);
+                setNianjiModalMode('import');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-lg shadow-emerald-950/30"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              匯入年籍冊
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              exportNianjiWorkbook(filteredRoster, unitMap, '單位年籍冊');
+              setFeedback({
+                type: 'ok',
+                text: `已依 28 欄標準年籍冊格式匯出 ${filteredRoster.length.toLocaleString()} 筆人員資料 (.xlsx)`,
+              });
+            }}
+            disabled={filteredRoster.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/35 disabled:opacity-40 text-emerald-200 text-xs font-medium transition"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            匯出年籍冊 (.xlsx)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFeedback(null);
+              setNianjiModalMode('audit');
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-950/60 hover:bg-amber-900/60 border border-amber-500/35 text-amber-200 text-xs font-medium transition"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            詞綴檢核
+          </button>
+
           <button
             type="button"
             onClick={handleExportCsv}
@@ -2135,6 +2186,23 @@ export function RosterModule({
             </div>
           </form>
         </div>
+      )}
+
+      {nianjiModalMode && (
+        <NianjiImportModal
+          mode={nianjiModalMode}
+          profile={profile}
+          units={bundle.units}
+          scopedRoster={scopedRoster}
+          allRoster={bundle.roster}
+          defaultUnitId={selectedUnitId}
+          onClose={() => setNianjiModalMode(null)}
+          onImported={async (msg) => {
+            setNianjiModalMode(null);
+            setFeedback({ type: 'ok', text: msg });
+            await onChanged();
+          }}
+        />
       )}
     </div>
   );
