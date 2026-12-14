@@ -1,8 +1,12 @@
 import {
   ANNEX8_BRANCHES,
   ANNEX8_RANKS,
+  type BrigadeS1Plan,
   type DailyCombatReport,
+  type PowRecord,
   type ReplacementRequest,
+  type ReturneeCase,
+  type StragglerCase,
 } from '../types';
 import { formatDateTime, getPersonnelStateMeta } from './format';
 
@@ -419,5 +423,199 @@ export function printAnnex9Sheet(req: ReplacementRequest) {
   </div>
 </body></html>`;
 
+  openPrintWindow(html);
+}
+
+/** 列印 4：戰場散兵收容登記與臨時通行證（教範 第七章第三節） */
+export function printStragglerPass(c: StragglerCase) {
+  const catMap: Record<StragglerCase['category'], string> = {
+    lost_direction: '迷失方向',
+    wounded_straggler: '傷病落伍',
+    mental_distress: '精神異常',
+    awol_desertion: '私自脫離陣地（解送軍檢）',
+  };
+  const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"/>
+<title>散兵收容登記與臨時通行證_${esc(c.case_no)}</title>
+<style>
+  @page { size: A4 portrait; margin: 1.5cm; }
+  body { font-family: "DFKai-SB","標楷體","Microsoft JhengHei",serif; color:#000; font-size: 11pt; line-height: 1.5; }
+  .toolbar { text-align:right; margin-bottom:10px; font-family:"Microsoft JhengHei",sans-serif; }
+  .toolbar button { padding:6px 14px; background:#0284c7; color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  @media print { .toolbar { display:none; } }
+  h1 { text-align:center; font-size:17pt; letter-spacing:2px; margin:4px 0 10px; }
+  table { width:100%; border-collapse:collapse; border:1.8px solid #000; }
+  td, th { border:1px solid #000; padding:6px 8px; }
+  th { background:#eef2f7; width:22%; text-align:left; }
+</style></head><body>
+  <div class="toolbar"><button onclick="window.print()">列印 ／ 另存 PDF</button></div>
+  <h1>戰場散兵收容登記暨臨時通行證</h1>
+  <table>
+    <tr><th>登記單號</th><td>${esc(c.case_no)}</td><th>臨時通行證號</th><td>${esc(c.temp_pass_no || '—')}</td></tr>
+    <tr><th>級職／姓名</th><td>${esc(c.rank)} <strong>${esc(c.person_name)}</strong></td><th>兵籍代號</th><td>${esc(c.service_no || '—')}</td></tr>
+    <tr><th>原屬單位</th><td>${esc(c.unit_name || '查核中')}</td><th>散兵類別</th><td>${esc(catMap[c.category])}</td></tr>
+    <tr><th>收容點／站</th><td>${esc(c.collection_point || '—')}</td><th>收容時間</th><td>${esc(formatDateTime(c.found_time))}</td></tr>
+    <tr><th>發現地點／座標</th><td colspan="3">${esc(c.found_location || '—')} ${c.mgrs ? `（${esc(c.mgrs)}）` : ''}</td></tr>
+    <tr><th>處置作為</th><td colspan="3">${esc(c.handling_action || '核對身分後發給臨時通行證，指導或護送歸建原部隊')}</td></tr>
+    <tr><th>備註</th><td colspan="3" style="white-space:pre-wrap;">${esc(c.notes || '無')}</td></tr>
+    <tr style="height:80px;vertical-align:top;">
+      <th colspan="2">收容站登記官簽章：${esc(c.recorded_by_name || '')}</th>
+      <th colspan="2">原屬部隊領回簽收：${esc(c.escort_officer || '')}<br/>歸建時間：${esc(formatDateTime(c.returned_at))}</th>
+    </tr>
+  </table>
+</body></html>`;
+  openPrintWindow(html);
+}
+
+/** 列印 5：戰俘俘獲登記卡與 4 小時後送移交單（教範 第八章第二節） */
+export function printPowCard(p: PowRecord) {
+  const gradeLabel: Record<PowRecord['pow_grade'], string> = {
+    A: '甲級（將官）',
+    B: '乙級（校官）',
+    C: '丙級（尉官）',
+    D: '丁級（士官兵）',
+    E: '戊級（外籍人員）',
+  };
+  const chk = (v: boolean) => (v ? '☑' : '☐');
+  const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"/>
+<title>戰俘俘獲登記卡_${esc(p.pow_no)}</title>
+<style>
+  @page { size: A4 portrait; margin: 1.5cm; }
+  body { font-family: "DFKai-SB","標楷體","Microsoft JhengHei",serif; color:#000; font-size: 11pt; line-height: 1.5; }
+  .toolbar { text-align:right; margin-bottom:10px; font-family:"Microsoft JhengHei",sans-serif; }
+  .toolbar button { padding:6px 14px; background:#0284c7; color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  @media print { .toolbar { display:none; } }
+  h1 { text-align:center; font-size:17pt; letter-spacing:2px; margin:4px 0 8px; }
+  table { width:100%; border-collapse:collapse; border:1.8px solid #000; }
+  td, th { border:1px solid #000; padding:6px 8px; }
+  th { background:#eef2f7; width:22%; text-align:left; }
+</style></head><body>
+  <div class="toolbar"><button onclick="window.print()">列印 ／ 另存 PDF</button></div>
+  <h1>戰俘俘獲登記卡暨後送移交單（4 小時後送管制）</h1>
+  <table>
+    <tr><th>戰俘編號</th><td><strong>${esc(p.pow_no)}</strong></td><th>俘獲時間</th><td>${esc(formatDateTime(p.captured_at))}</td></tr>
+    <tr><th>俘獲單位</th><td>${esc(p.capturing_unit_name)}</td><th>俘獲地點／座標</th><td>${esc(p.capture_location)} ${p.mgrs ? `（${esc(p.mgrs)}）` : ''}</td></tr>
+    <tr><th>戰俘等級</th><td>${esc(gradeLabel[p.pow_grade])}</td><th>特殊隔離註記</th><td>${chk(p.is_female)} 女性單獨編組隔離　${chk(p.is_aircrew)} 海空軍飛行員優先訊問</td></tr>
+    <tr><th>敵軍番號／級職姓名</th><td colspan="3">${esc(p.enemy_unit || '待查')} ／ ${esc(p.enemy_rank_name || '待查')}</td></tr>
+    <tr><th>戰場處置檢核</th><td colspan="3">${chk(p.disarmed)} 解除武裝　${chk(p.searched)} 搜查文件及危險品　${chk(p.isolated)} 隔離管制　${chk(p.briefly_interrogated)} 必要簡易訊問</td></tr>
+    <tr><th>查扣物品與文件</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.confiscated_items || '無')}</td></tr>
+    <tr><th>後送目的設施</th><td>${esc(p.holding_facility || '作戰分區戰俘留置點')}</td><th>押解部隊</th><td>${esc(p.escort_unit || '—')}</td></tr>
+    <tr><th>憲兵接收簽章</th><td>${esc(p.mp_signer_name || '__________')}</td><th>送達時間</th><td>${esc(formatDateTime(p.evacuated_at))}</td></tr>
+    <tr><th>備註</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.notes || '依日內瓦公約給予人道待遇，滯留原則不超過 4 小時。')}</td></tr>
+  </table>
+</body></html>`;
+  openPrintWindow(html);
+}
+
+/** 列印 6：被難（被俘）歸來人員處置報告表（教範 第八章第三節） */
+export function printReturneeSheet(r: ReturneeCase) {
+  const typeMap: Record<ReturneeCase['return_type'], string> = {
+    self_returned: '失聯自動歸隊',
+    escaped_pow: '被俘潛離歸來',
+    rescued: '營救歸來',
+    released: '獲釋歸來',
+  };
+  const chk = (v: boolean) => (v ? '☑' : '☐');
+  const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"/>
+<title>被難歸來人員處置表_${esc(r.case_no)}</title>
+<style>
+  @page { size: A4 portrait; margin: 1.5cm; }
+  body { font-family: "DFKai-SB","標楷體","Microsoft JhengHei",serif; color:#000; font-size: 11pt; line-height: 1.5; }
+  .toolbar { text-align:right; margin-bottom:10px; font-family:"Microsoft JhengHei",sans-serif; }
+  .toolbar button { padding:6px 14px; background:#0284c7; color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  @media print { .toolbar { display:none; } }
+  h1 { text-align:center; font-size:17pt; letter-spacing:2px; margin:4px 0 8px; }
+  table { width:100%; border-collapse:collapse; border:1.8px solid #000; }
+  td, th { border:1px solid #000; padding:6px 8px; }
+  th { background:#eef2f7; width:22%; text-align:left; }
+</style></head><body>
+  <div class="toolbar"><button onclick="window.print()">列印 ／ 另存 PDF</button></div>
+  <h1>被難（被俘）歸來人員收容考核暨歸隊報告表</h1>
+  <table>
+    <tr><th>管制單號</th><td>${esc(r.case_no)}</td><th>歸來方式</th><td>${esc(typeMap[r.return_type])}</td></tr>
+    <tr><th>級職／姓名</th><td>${esc(r.rank)} <strong>${esc(r.person_name)}</strong></td><th>兵籍代號</th><td>${esc(r.service_no || '—')}</td></tr>
+    <tr><th>原屬單位</th><td>${esc(r.unit_name)}</td><th>歸來時間／地點</th><td>${esc(formatDateTime(r.returned_at))} ／ ${esc(r.return_location || '—')}</td></tr>
+    <tr><th>處置四原則檢核</th><td colspan="3">
+      ${chk(r.medical_checked)} 主動收容與身體醫療檢傷　
+      ${chk(r.intel_debriefed)} 情報／作戰優先詢問<br/>
+      ${chk(r.security_cleared)} 保防安全嚴密考核　　　
+      ${chk(r.psych_counseled)} 政戰心輔激勵關懷
+    </td></tr>
+    <tr><th>核定歸隊單位</th><td>${esc(r.reassigned_unit || r.unit_name)}</td><th>核定主官／時間</th><td>${esc(r.approved_by_name || '—')} ／ ${esc(formatDateTime(r.approved_at))}</td></tr>
+    <tr><th>綜合紀要</th><td colspan="3" style="white-space:pre-wrap;">${esc(r.notes || '無')}</td></tr>
+  </table>
+</body></html>`;
+  openPrintWindow(html);
+}
+
+/** 列印 7：聯兵旅人事判斷（附件四）或 聯兵旅人事計畫（附件六） */
+export function printBrigadeS1Plan(doc: BrigadeS1Plan) {
+  const p = doc.payload || {};
+  const isEstimate = doc.doc_kind === 'estimate';
+  const bodyRows = isEstimate
+    ? `
+      <tr><th>任務</th><td colspan="3" style="white-space:pre-wrap;">${esc(doc.mission_text || '—')}</td></tr>
+      <tr><th>兵力現況（自動帶入）</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.strength_summary || '—')}</td></tr>
+      <tr><th>兵員補充狀況</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.replacement_situation || '—')}</td></tr>
+      <tr><th>法紀維護（散兵／違紀）</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.discipline_situation || '—')}</td></tr>
+      <tr><th>特種人員處理（戰俘）</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.special_personnel_situation || '—')}</td></tr>
+      <tr><th>軍墓勤務與冷鏈量能</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.mortuary_situation || '—')}</td></tr>
+      <tr><th>特殊因素</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.special_factors || '—')}</td></tr>
+      <tr><td colspan="4" class="banner">行動方案人員損耗與補充分析比較（附件四）</td></tr>
+      <tr>
+        <th>比較項目</th>
+        <th style="width:26%">甲案：${esc(p.coa_a_name || '—')}</th>
+        <th style="width:26%">乙案：${esc(p.coa_b_name || '—')}</th>
+        <th style="width:26%">丙案：${esc(p.coa_c_name || '—')}</th>
+      </tr>
+      <tr><th>作戰損耗研判</th><td style="white-space:pre-wrap;">${esc(p.coa_a_loss || '—')}</td><td style="white-space:pre-wrap;">${esc(p.coa_b_loss || '—')}</td><td style="white-space:pre-wrap;">${esc(p.coa_c_loss || '—')}</td></tr>
+      <tr><th>補充需求與難易</th><td style="white-space:pre-wrap;">${esc(p.coa_a_repl || '—')}</td><td style="white-space:pre-wrap;">${esc(p.coa_b_repl || '—')}</td><td style="white-space:pre-wrap;">${esc(p.coa_c_repl || '—')}</td></tr>
+      <tr><th>建議採行方案</th><td colspan="3" style="white-space:pre-wrap;font-weight:bold;">${esc(p.recommended_coa || '—')}</td></tr>
+    `
+    : `
+      <tr><th>任務</th><td colspan="3" style="white-space:pre-wrap;">${esc(doc.mission_text || '—')}</td></tr>
+      <tr><th>假定事項</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.assumptions || '—')}</td></tr>
+      <tr><th>執行目的與手段</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.purpose_and_means || '—')}</td></tr>
+      <tr><th>人事設施開設（含殯儀館／收容點）</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.facilities_deployment || '—')}</td></tr>
+      <tr><th>支援重點單位</th><td colspan="3">${esc(p.priority_unit || '—')}</td></tr>
+      <tr><td colspan="4" class="banner">執行要項（附件六）</td></tr>
+      <tr><th>一、兵力回報</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.exec_strength || '—')}</td></tr>
+      <tr><th>二、兵員補充</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.exec_replacement || '—')}</td></tr>
+      <tr><th>三、法紀維護（散兵）</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.exec_discipline || '—')}</td></tr>
+      <tr><th>四、特種人員（戰俘）</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.exec_special_personnel || '—')}</td></tr>
+      <tr><th>五、軍墓勤務</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.exec_mortuary || '—')}</td></tr>
+      <tr><th>六、人事勤務與代理</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.exec_personnel_services || '—')}</td></tr>
+      <tr><th>指揮官重要情報需求 (CCIR)</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.ccir || '—')}</td></tr>
+      <tr><th>風險管制</th><td colspan="3" style="white-space:pre-wrap;">${esc(p.risk_control || '—')}</td></tr>
+    `;
+
+  const html = `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"/>
+<title>${esc(doc.title)}_${esc(doc.doc_no)}</title>
+<style>
+  @page { size: A4 portrait; margin: 1.3cm; }
+  body { font-family: "DFKai-SB","標楷體","Microsoft JhengHei",serif; color:#000; font-size: 10pt; line-height: 1.45; }
+  .toolbar { text-align:right; margin-bottom:8px; font-family:"Microsoft JhengHei",sans-serif; }
+  .toolbar button { padding:6px 14px; background:#0284c7; color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  @media print { .toolbar { display:none; } }
+  .cls { text-align:center; font-weight:bold; font-size:10pt; }
+  h1 { text-align:center; font-size:16pt; letter-spacing:2px; margin:4px 0 8px; }
+  table { width:100%; border-collapse:collapse; border:1.6px solid #000; }
+  th, td { border:1px solid #000; padding:5px 7px; vertical-align:top; }
+  th { background:#eef2f7; width:20%; text-align:left; }
+  .banner { background:#d9d9d9; font-weight:bold; text-align:center; }
+  .foot { margin-top:8px; display:flex; justify-content:space-between; font-size:9.5pt; }
+</style></head><body>
+  <div class="toolbar"><button onclick="window.print()">列印 ／ 另存 PDF</button></div>
+  <div class="cls">${esc(doc.classification || '演訓模擬')}</div>
+  <h1>${esc(doc.title || (isEstimate ? '聯兵旅人事判斷（附件四）' : '聯兵旅人事計畫（附件六）'))}</h1>
+  <table>
+    <tr><th>文書編號</th><td>${esc(doc.doc_no)}</td><th>單位</th><td>${esc(doc.unit_name)}</td></tr>
+    <tr><th>地點</th><td>${esc(doc.location || '—')}</td><th>時間</th><td>${esc(doc.doc_time || formatDateTime(doc.created_at))}</td></tr>
+    ${bodyRows}
+  </table>
+  <div class="foot">
+    <span>調製人：${esc(doc.prepared_by_name || '—')}</span>
+    <span>旅人事官／主官核定：${esc(doc.reviewed_by_name || '__________')}</span>
+  </div>
+</body></html>`;
   openPrintWindow(html);
 }

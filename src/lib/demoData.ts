@@ -1,6 +1,7 @@
 import {
   EQUIPMENT_CATEGORIES,
   type AuditLog,
+  type BrigadeS1Plan,
   type DailyCombatReport,
   type DemoAccountPreset,
   type EquipmentStatus,
@@ -11,8 +12,11 @@ import {
   type MortuaryHandoverPoint,
   type PersonnelStatus,
   type PersonnelStatusEvent,
+  type PowRecord,
   type ReplacementRequest,
+  type ReturneeCase,
   type RosterMember,
+  type StragglerCase,
   type Unit,
   type UnitLevel,
   type UnitManning,
@@ -33,6 +37,10 @@ export interface DemoStore {
   mortuaryContacts: MortuaryContact[];
   dailyCombatReports: DailyCombatReport[];
   replacementRequests: ReplacementRequest[];
+  stragglerCases: StragglerCase[];
+  powRecords: PowRecord[];
+  returneeCases: ReturneeCase[];
+  brigadeS1Plans: BrigadeS1Plan[];
   users: UserProfile[];
   auditLogs: AuditLog[];
 }
@@ -1491,6 +1499,10 @@ export function createInitialDemoStore(): DemoStore {
     mortuaryContacts,
     dailyCombatReports: [],
     replacementRequests: [],
+    stragglerCases: [],
+    powRecords: [],
+    returneeCases: [],
+    brigadeS1Plans: [],
     users: DEMO_ACCOUNT_PRESETS.map((p) => ({ ...p.profile })),
     auditLogs,
   };

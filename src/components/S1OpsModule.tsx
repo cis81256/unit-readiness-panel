@@ -14,7 +14,12 @@ import {
   ClipboardCheck,
   Sparkles,
   FileText,
+  Users,
+  ShieldAlert,
+  UserCheck,
+  BookOpen,
 } from 'lucide-react';
+import { S1WartimeOpsTabs, type S1WartimeTabKey } from './S1WartimeOpsTabs';
 import {
   deleteDailyCombatReport,
   deleteReplacementRequest,
@@ -58,7 +63,7 @@ interface S1OpsModuleProps {
   onChanged: () => Promise<void>;
 }
 
-type S1SubTab = 'daily_report' | 'replacement';
+type S1SubTab = 'daily_report' | 'replacement' | S1WartimeTabKey;
 
 const STATUS_BADGE: Record<S1DocStatus, { label: string; cls: string }> = {
   draft: { label: '調製中', cls: 'bg-slate-800 text-slate-300 border-slate-700' },
@@ -577,23 +582,23 @@ export function S1OpsModule({
   return (
     <div className="space-y-5">
       {/* 標題區 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="space-y-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2.5">
             <FileSpreadsheet className="w-6 h-6 text-sky-400 shrink-0" />
-            人事官作業中心（日報表與兵員補充）
+            人事官作業中心（戰時人事勤務全模組）
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            依據《陸軍人事教範》第六章與附件二／七／八／九：每日 1800 結算戰鬥人員日報表，並整合兵員判斷與補充申請列印
+            依據《陸軍人事教範》第六、七、八、十四章與附件二／四／六／七／八／九：整合日報表、補兵申請、散兵收容、戰俘 4h 後送、被難歸來與旅人事判斷計畫
           </p>
         </div>
 
-        {/* 子分頁切換 */}
-        <div className="inline-flex rounded-xl bg-slate-900 border border-slate-800 p-1 self-start">
+        {/* 六大子分頁切換 */}
+        <div className="flex flex-wrap gap-1.5 rounded-xl bg-slate-900 border border-slate-800 p-1.5">
           <button
             type="button"
             onClick={() => setSubTab('daily_report')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
               subTab === 'daily_report'
                 ? 'bg-sky-600 text-white shadow'
                 : 'text-slate-300 hover:text-white'
@@ -605,7 +610,7 @@ export function S1OpsModule({
           <button
             type="button"
             onClick={() => setSubTab('replacement')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
               subTab === 'replacement'
                 ? 'bg-sky-600 text-white shadow'
                 : 'text-slate-300 hover:text-white'
@@ -614,8 +619,69 @@ export function S1OpsModule({
             <UserPlus className="w-3.5 h-3.5" />
             兵員補充申請 ({scopedRequests.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('straggler')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              subTab === 'straggler'
+                ? 'bg-sky-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            散兵收容歸建 ({bundle.stragglerCases.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('pow')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              subTab === 'pow'
+                ? 'bg-rose-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            戰俘 4h 後送 ({bundle.powRecords.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('returnee')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              subTab === 'returnee'
+                ? 'bg-emerald-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" />
+            被難歸來處置 ({bundle.returneeCases.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('s1_plan')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              subTab === 's1_plan'
+                ? 'bg-indigo-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            旅人事判斷／計畫 ({bundle.brigadeS1Plans.length})
+          </button>
         </div>
       </div>
+
+      {(subTab === 'straggler' ||
+        subTab === 'pow' ||
+        subTab === 'returnee' ||
+        subTab === 's1_plan') && (
+        <S1WartimeOpsTabs
+          activeTab={subTab}
+          profile={profile}
+          bundle={bundle}
+          selectedUnitId={selectedUnitId}
+          onChanged={onChanged}
+        />
+      )}
 
       {feedback && (
         <div

@@ -12,6 +12,7 @@ import {
 import {
   EQUIPMENT_CATEGORIES,
   type AuditLog,
+  type BrigadeS1Plan,
   type DailyCombatReport,
   type DashboardBundle,
   type EquipmentCategory,
@@ -25,8 +26,11 @@ import {
   type PersonnelState,
   type PersonnelStatus,
   type PersonnelStatusEvent,
+  type PowRecord,
   type ReplacementRequest,
+  type ReturneeCase,
   type RosterMember,
+  type StragglerCase,
   type Unit,
   type UnitLevel,
   type UnitManning,
@@ -49,6 +53,10 @@ export function loadDemoStore(): DemoStore {
       ) {
         if (!Array.isArray(parsed.dailyCombatReports)) parsed.dailyCombatReports = [];
         if (!Array.isArray(parsed.replacementRequests)) parsed.replacementRequests = [];
+        if (!Array.isArray(parsed.stragglerCases)) parsed.stragglerCases = [];
+        if (!Array.isArray(parsed.powRecords)) parsed.powRecords = [];
+        if (!Array.isArray(parsed.returneeCases)) parsed.returneeCases = [];
+        if (!Array.isArray(parsed.brigadeS1Plans)) parsed.brigadeS1Plans = [];
         return parsed;
       }
     }
@@ -189,6 +197,10 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       mContactsRes,
       dailyReportsRes,
       replacementRes,
+      stragglerRes,
+      powRes,
+      returneeRes,
+      s1PlanRes,
     ] = await Promise.all([
       supabase
         .from('units')
@@ -255,6 +267,34 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
             .order('request_time', { ascending: false })
             .limit(60)
         : Promise.resolve({ data: [] as ReplacementRequest[], error: null }),
+      canViewModule(profile, 's1_ops')
+        ? supabase
+            .from('straggler_cases')
+            .select('*')
+            .order('found_time', { ascending: false })
+            .limit(120)
+        : Promise.resolve({ data: [] as StragglerCase[], error: null }),
+      canViewModule(profile, 's1_ops')
+        ? supabase
+            .from('pow_records')
+            .select('*')
+            .order('captured_at', { ascending: false })
+            .limit(120)
+        : Promise.resolve({ data: [] as PowRecord[], error: null }),
+      canViewModule(profile, 's1_ops')
+        ? supabase
+            .from('returnee_cases')
+            .select('*')
+            .order('returned_at', { ascending: false })
+            .limit(120)
+        : Promise.resolve({ data: [] as ReturneeCase[], error: null }),
+      canViewModule(profile, 's1_ops')
+        ? supabase
+            .from('brigade_s1_plans')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(60)
+        : Promise.resolve({ data: [] as BrigadeS1Plan[], error: null }),
     ]);
 
     if (unitsRes.error) throw new Error(`讀取單位清單失敗：${unitsRes.error.message}`);
@@ -283,6 +323,10 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
       replacementRequests: replacementRes.error
         ? []
         : ((replacementRes.data ?? []) as ReplacementRequest[]),
+      stragglerCases: stragglerRes.error ? [] : ((stragglerRes.data ?? []) as StragglerCase[]),
+      powRecords: powRes.error ? [] : ((powRes.data ?? []) as PowRecord[]),
+      returneeCases: returneeRes.error ? [] : ((returneeRes.data ?? []) as ReturneeCase[]),
+      brigadeS1Plans: s1PlanRes.error ? [] : ((s1PlanRes.data ?? []) as BrigadeS1Plan[]),
     };
   }
 
@@ -328,6 +372,10 @@ export async function fetchDashboardBundle(profile: UserProfile): Promise<Dashbo
     replacementRequests: canViewModule(profile, 's1_ops')
       ? (store.replacementRequests ?? []).filter((r) => accessibleIds.has(r.unit_id))
       : [],
+    stragglerCases: canViewModule(profile, 's1_ops') ? [...(store.stragglerCases ?? [])] : [],
+    powRecords: canViewModule(profile, 's1_ops') ? [...(store.powRecords ?? [])] : [],
+    returneeCases: canViewModule(profile, 's1_ops') ? [...(store.returneeCases ?? [])] : [],
+    brigadeS1Plans: canViewModule(profile, 's1_ops') ? [...(store.brigadeS1Plans ?? [])] : [],
   };
 }
 
@@ -1623,4 +1671,216 @@ export async function fetchAuditLogs(): Promise<AuditLog[]> {
   }
   const store = loadDemoStore();
   return [...store.auditLogs];
+}
+
+// ============================================================================
+// 模組 8：戰時人事勤務擴充（散兵收容、戰俘 4h 後送、被難歸來、旅人事判斷與計畫）
+// ============================================================================
+
+export async function saveStragglerCase(actor: UserProfile, item: StragglerCase): Promise<void> {
+  const now = new Date().toISOString();
+  const payload: StragglerCase = {
+    ...item,
+    id: item.id || genId(),
+    recorded_by_name: item.recorded_by_name || actor.display_name || actor.email,
+    updated_at: now,
+    created_at: item.created_at || now,
+  };
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('straggler_cases').upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(`儲存散兵收容案件失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const list = store.stragglerCases ?? [];
+    const idx = list.findIndex((x) => x.id === payload.id);
+    if (idx >= 0) list[idx] = payload;
+    else list.unshift(payload);
+    store.stragglerCases = list;
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '散兵收容管制',
+    unit_id: payload.unit_id,
+    unit_name: payload.unit_name || '散兵收容點',
+    summary: `單號 ${payload.case_no}｜${payload.rank} ${payload.person_name}（階段：${payload.stage}）`,
+  });
+}
+
+export async function deleteStragglerCase(actor: UserProfile, item: StragglerCase): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('straggler_cases').delete().eq('id', item.id);
+    if (error) throw new Error(`刪除散兵收容案件失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    store.stragglerCases = (store.stragglerCases ?? []).filter((x) => x.id !== item.id);
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '刪除散兵紀錄',
+    unit_id: item.unit_id,
+    unit_name: item.unit_name || '散兵收容點',
+    summary: `刪除散兵單號 ${item.case_no}（${item.person_name}）`,
+  });
+}
+
+export async function savePowRecord(actor: UserProfile, item: PowRecord): Promise<void> {
+  const now = new Date().toISOString();
+  const payload: PowRecord = {
+    ...item,
+    id: item.id || genId(),
+    recorded_by_name: item.recorded_by_name || actor.display_name || actor.email,
+    updated_at: now,
+    created_at: item.created_at || now,
+  };
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('pow_records').upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(`儲存戰俘後送紀錄失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const list = store.powRecords ?? [];
+    const idx = list.findIndex((x) => x.id === payload.id);
+    if (idx >= 0) list[idx] = payload;
+    else list.unshift(payload);
+    store.powRecords = list;
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '戰俘 4h 後送管制',
+    unit_id: payload.capturing_unit_id,
+    unit_name: payload.capturing_unit_name || '俘獲單位',
+    summary: `編號 ${payload.pow_no}｜${payload.pow_grade}級戰俘（階段：${payload.stage}）`,
+  });
+}
+
+export async function deletePowRecord(actor: UserProfile, item: PowRecord): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('pow_records').delete().eq('id', item.id);
+    if (error) throw new Error(`刪除戰俘紀錄失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    store.powRecords = (store.powRecords ?? []).filter((x) => x.id !== item.id);
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '刪除戰俘紀錄',
+    unit_id: item.capturing_unit_id,
+    unit_name: item.capturing_unit_name || '俘獲單位',
+    summary: `刪除戰俘編號 ${item.pow_no}`,
+  });
+}
+
+export async function saveReturneeCase(actor: UserProfile, item: ReturneeCase): Promise<void> {
+  const now = new Date().toISOString();
+  const payload: ReturneeCase = {
+    ...item,
+    id: item.id || genId(),
+    recorded_by_name: item.recorded_by_name || actor.display_name || actor.email,
+    updated_at: now,
+    created_at: item.created_at || now,
+  };
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('returnee_cases').upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(`儲存被難歸來案件失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const list = store.returneeCases ?? [];
+    const idx = list.findIndex((x) => x.id === payload.id);
+    if (idx >= 0) list[idx] = payload;
+    else list.unshift(payload);
+    store.returneeCases = list;
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '被難歸來處置',
+    unit_id: payload.unit_id,
+    unit_name: payload.unit_name || '原屬單位',
+    summary: `單號 ${payload.case_no}｜${payload.rank} ${payload.person_name}（階段：${payload.stage}）`,
+  });
+}
+
+export async function deleteReturneeCase(actor: UserProfile, item: ReturneeCase): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('returnee_cases').delete().eq('id', item.id);
+    if (error) throw new Error(`刪除被難歸來案件失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    store.returneeCases = (store.returneeCases ?? []).filter((x) => x.id !== item.id);
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '刪除被難歸來紀錄',
+    unit_id: item.unit_id,
+    unit_name: item.unit_name || '原屬單位',
+    summary: `刪除被難歸來單號 ${item.case_no}（${item.person_name}）`,
+  });
+}
+
+export async function saveBrigadeS1Plan(actor: UserProfile, doc: BrigadeS1Plan): Promise<void> {
+  const now = new Date().toISOString();
+  const payload: BrigadeS1Plan = {
+    ...doc,
+    id: doc.id || genId(),
+    prepared_by_name: doc.prepared_by_name || actor.display_name || actor.email,
+    updated_at: now,
+    created_at: doc.created_at || now,
+  };
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('brigade_s1_plans').upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(`儲存聯兵旅人事文書失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    const list = store.brigadeS1Plans ?? [];
+    const idx = list.findIndex((x) => x.id === payload.id);
+    if (idx >= 0) list[idx] = payload;
+    else list.unshift(payload);
+    store.brigadeS1Plans = list;
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: payload.doc_kind === 'estimate' ? '儲存聯兵旅人事判斷' : '儲存聯兵旅人事計畫',
+    unit_id: payload.unit_id,
+    unit_name: payload.unit_name || '模擬聯兵旅',
+    summary: `編號 ${payload.doc_no}｜${payload.title}（狀態：${payload.status}）`,
+  });
+}
+
+export async function deleteBrigadeS1Plan(actor: UserProfile, doc: BrigadeS1Plan): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('brigade_s1_plans').delete().eq('id', doc.id);
+    if (error) throw new Error(`刪除聯兵旅人事文書失敗：${error.message}`);
+  } else {
+    const store = loadDemoStore();
+    store.brigadeS1Plans = (store.brigadeS1Plans ?? []).filter((x) => x.id !== doc.id);
+    saveDemoStore(store);
+  }
+  await appendAuditLog({
+    actor_id: actor.id,
+    actor_name: actor.display_name || actor.email,
+    module: 's1_ops',
+    action: '刪除旅人事判斷／計畫',
+    unit_id: doc.unit_id,
+    unit_name: doc.unit_name || '模擬聯兵旅',
+    summary: `刪除編號 ${doc.doc_no}（${doc.title}）`,
+  });
 }

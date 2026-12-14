@@ -691,6 +691,172 @@ export interface ReplacementRequest {
   updated_at: string;
 }
 
+// ============================================================================
+// 模組 7：戰時人事勤務擴充（陸軍人事教範 第七、八、十四章與附件四、六）
+// ============================================================================
+
+/** 戰場散兵類別（教範 07007） */
+export type StragglerCategory =
+  | 'lost_direction'
+  | 'wounded_straggler'
+  | 'mental_distress'
+  | 'awol_desertion';
+
+export type StragglerStage =
+  | 'collected'
+  | 'verified'
+  | 'in_transit'
+  | 'returned'
+  | 'referred_medical'
+  | 'referred_prosecutor';
+
+export interface StragglerCase {
+  id: string;
+  case_no: string;
+  roster_id: string | null;
+  unit_id: string | null;
+  unit_name: string;
+  rank: string;
+  person_name: string;
+  service_no: string;
+  category: StragglerCategory;
+  stage: StragglerStage;
+  collection_point: string;
+  found_time: string;
+  found_location: string;
+  mgrs: string;
+  temp_pass_no: string;
+  handling_action: string;
+  returned_at: string | null;
+  escort_officer: string;
+  notes: string;
+  recorded_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 戰俘等級（教範 08009） */
+export type PowGrade = 'A' | 'B' | 'C' | 'D' | 'E';
+export type PowStage = 'company' | 'battalion' | 'brigade_holding' | 'evacuated_to_camp';
+export type PowEvacMethod = 'vehicle' | 'foot' | 'rail' | 'ship' | 'air';
+
+export interface PowRecord {
+  id: string;
+  pow_no: string;
+  capturing_unit_id: string | null;
+  capturing_unit_name: string;
+  captured_at: string;
+  capture_location: string;
+  mgrs: string;
+  pow_grade: PowGrade;
+  is_female: boolean;
+  is_aircrew: boolean;
+  enemy_unit: string;
+  enemy_rank_name: string;
+  health_status: 'intact' | 'minor' | 'severe';
+  disarmed: boolean;
+  searched: boolean;
+  isolated: boolean;
+  briefly_interrogated: boolean;
+  confiscated_items: string;
+  stage: PowStage;
+  evac_method: PowEvacMethod;
+  escort_unit: string;
+  holding_facility: string;
+  evacuated_at: string | null;
+  mp_signer_name: string;
+  notes: string;
+  recorded_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 被難（被俘）歸來人員（教範 08011–08012） */
+export type ReturneeType = 'self_returned' | 'escaped_pow' | 'rescued' | 'released';
+export type ReturneeStage = 'received' | 'debriefing' | 'reintegrated';
+
+export interface ReturneeCase {
+  id: string;
+  case_no: string;
+  roster_id: string | null;
+  unit_id: string | null;
+  unit_name: string;
+  rank: string;
+  person_name: string;
+  service_no: string;
+  return_type: ReturneeType;
+  returned_at: string;
+  return_location: string;
+  stage: ReturneeStage;
+  medical_checked: boolean;
+  intel_debriefed: boolean;
+  security_cleared: boolean;
+  psych_counseled: boolean;
+  reassigned_unit: string;
+  approved_by_name: string;
+  approved_at: string | null;
+  notes: string;
+  recorded_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 聯兵旅人事判斷（附件四）與人事計畫（附件六） */
+export type BrigadeS1DocKind = 'estimate' | 'plan';
+
+export interface BrigadeS1PlanPayload {
+  // 附件四：人事判斷
+  strength_summary?: string;
+  replacement_situation?: string;
+  discipline_situation?: string;
+  special_personnel_situation?: string;
+  mortuary_situation?: string;
+  special_factors?: string;
+  coa_a_name?: string;
+  coa_a_loss?: string;
+  coa_a_repl?: string;
+  coa_b_name?: string;
+  coa_b_loss?: string;
+  coa_b_repl?: string;
+  coa_c_name?: string;
+  coa_c_loss?: string;
+  coa_c_repl?: string;
+  recommended_coa?: string;
+  // 附件六：人事計畫
+  assumptions?: string;
+  purpose_and_means?: string;
+  facilities_deployment?: string;
+  priority_unit?: string;
+  exec_strength?: string;
+  exec_replacement?: string;
+  exec_discipline?: string;
+  exec_special_personnel?: string;
+  exec_mortuary?: string;
+  exec_personnel_services?: string;
+  ccir?: string;
+  risk_control?: string;
+}
+
+export interface BrigadeS1Plan {
+  id: string;
+  doc_no: string;
+  doc_kind: BrigadeS1DocKind;
+  unit_id: string | null;
+  unit_name: string;
+  title: string;
+  classification: string;
+  location: string;
+  doc_time: string;
+  mission_text: string;
+  payload: BrigadeS1PlanPayload;
+  status: S1DocStatus;
+  prepared_by_name: string;
+  reviewed_by_name: string;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DashboardBundle {
   units: Unit[];
   manning: UnitManning[];
@@ -705,6 +871,10 @@ export interface DashboardBundle {
   mortuaryContacts: MortuaryContact[];
   dailyCombatReports: DailyCombatReport[];
   replacementRequests: ReplacementRequest[];
+  stragglerCases: StragglerCase[];
+  powRecords: PowRecord[];
+  returneeCases: ReturneeCase[];
+  brigadeS1Plans: BrigadeS1Plan[];
 }
 
 export interface DemoAccountPreset {

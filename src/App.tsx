@@ -113,6 +113,10 @@ function AuthenticatedWorkspace() {
     mortuaryContacts: [],
     dailyCombatReports: [],
     replacementRequests: [],
+    stragglerCases: [],
+    powRecords: [],
+    returneeCases: [],
+    brigadeS1Plans: [],
   });
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
