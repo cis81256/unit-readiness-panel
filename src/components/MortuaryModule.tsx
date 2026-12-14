@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   FileCheck2,
   Clock,
   AlertTriangle,
   Truck,
-  Building2,
   Phone,
   Printer,
   Radio,
@@ -13,11 +12,9 @@ import {
   AlertCircle,
   X,
   Save,
-  ShieldAlert,
   Snowflake,
   ClipboardCheck,
   HeartHandshake,
-  Ban,
   Camera,
   ImagePlus,
   Lock,
@@ -25,13 +22,14 @@ import {
   Eye,
   CheckSquare,
   Square,
+  RefreshCw,
+  ExternalLink,
 } from 'lucide-react';
 import {
   batchSaveMortuaryCases,
   saveMortuaryCase,
   toggleColdChainSurveyed,
   updateHandoverPointStatus,
-  updateMortuaryFacilityOccupancy,
 } from '../lib/dataService';
 import {
   buildGoogleMapsUrl,
@@ -40,7 +38,6 @@ import {
   compressImageToDataUrl,
   formatDateTime,
   getElapsedHours,
-  getFacilityTierMeta,
   getMortuaryStageMeta,
   getScopedUnits,
   getUnitFullPath,
@@ -50,11 +47,52 @@ import {
   type DashboardBundle,
   type MortuaryCase,
   type MortuaryColdChainAsset,
-  type MortuaryFacility,
   type MortuaryHandoverPoint,
   type MortuaryStage,
   type UserProfile,
 } from '../types';
+
+interface LiveFreezerRecord {
+  id: string;
+  facility: string;
+  region?: string;
+  source_url?: string;
+  updated_at: string;
+  last_attempt_at?: string;
+  status: 'ok' | 'error';
+  total: number;
+  occupied: number;
+  available: number;
+  occupancy_rate: number;
+}
+
+function getFreezerLightMeta(rate: number) {
+  if (rate > 85) {
+    return {
+      label: '吃緊 (>85%)',
+      badge: 'bg-rose-500/15 text-rose-300 border-rose-500/45',
+      dot: 'bg-rose-400',
+      bar: 'bg-gradient-to-r from-rose-600 to-rose-400',
+      text: 'text-rose-300',
+    };
+  }
+  if (rate >= 70) {
+    return {
+      label: '警戒 (70-85%)',
+      badge: 'bg-amber-500/15 text-amber-300 border-amber-500/45',
+      dot: 'bg-amber-400',
+      bar: 'bg-gradient-to-r from-amber-600 to-amber-400',
+      text: 'text-amber-300',
+    };
+  }
+  return {
+    label: '正常 (<70%)',
+    badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/45',
+    dot: 'bg-emerald-400',
+    bar: 'bg-gradient-to-r from-emerald-600 to-emerald-400',
+    text: 'text-emerald-300',
+  };
+}
 
 interface MortuaryModuleProps {
   profile: UserProfile;
@@ -359,6 +397,37 @@ export function MortuaryModule({
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
 
+  // 殯儀館冷凍櫃即時量能監控（讀取 public/data/freezer_status.json）
+  const [freezerList, setFreezerList] = useState<LiveFreezerRecord[]>([]);
+  const [freezerUpdatedAt, setFreezerUpdatedAt] = useState<string>('');
+  const [freezerLoading, setFreezerLoading] = useState(false);
+  const [freezerFetchError, setFreezerFetchError] = useState(false);
+
+  const loadFreezerStatus = useCallback(async () => {
+    setFreezerLoading(true);
+    try {
+      const url = `${import.meta.env.BASE_URL}data/freezer_status.json?t=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as {
+        updated_at?: string;
+        facilities?: LiveFreezerRecord[];
+      };
+      const items = Array.isArray(json.facilities) ? json.facilities : [];
+      setFreezerList(items);
+      setFreezerUpdatedAt(json.updated_at || items[0]?.updated_at || '');
+      setFreezerFetchError(false);
+    } catch {
+      setFreezerFetchError(true);
+    } finally {
+      setFreezerLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFreezerStatus();
+  }, [loadFreezerStatus]);
+
   useEffect(() => {
     setSelectedCaseIds(new Set());
   }, [selectedUnitId]);
@@ -402,9 +471,8 @@ export function MortuaryModule({
     const set = new Set<string>();
     bundle.mortuaryHandoverPoints.forEach((h) => h.axis && set.add(h.axis));
     bundle.mortuaryColdChain.forEach((a) => a.axis && set.add(a.axis));
-    bundle.mortuaryFacilities.forEach((f) => f.axis && set.add(f.axis));
     return Array.from(set);
-  }, [bundle.mortuaryHandoverPoints, bundle.mortuaryColdChain, bundle.mortuaryFacilities]);
+  }, [bundle.mortuaryHandoverPoints, bundle.mortuaryColdChain]);
 
   const filteredHandoverPoints = useMemo(
     () =>
@@ -420,14 +488,6 @@ export function MortuaryModule({
         ? bundle.mortuaryColdChain
         : bundle.mortuaryColdChain.filter((a) => a.axis === axisFilter),
     [bundle.mortuaryColdChain, axisFilter]
-  );
-
-  const filteredFacilities = useMemo(
-    () =>
-      axisFilter === 'ALL'
-        ? bundle.mortuaryFacilities
-        : bundle.mortuaryFacilities.filter((f) => f.axis === axisFilter),
-    [bundle.mortuaryFacilities, axisFilter]
   );
 
   function handleDownloadCot(c: MortuaryCase) {
@@ -448,18 +508,7 @@ export function MortuaryModule({
     e.preventDefault();
     if (!editingCase) return;
 
-    // 強制防呆 1：檢核目的地不可為乙-2類或禁送場地
-    if (editingCase.destination_facility_id) {
-      const fac = bundle.mortuaryFacilities.find((f) => f.id === editingCase.destination_facility_id);
-      if (fac && !fac.allow_cold_chain_dropoff) {
-        const msg = `防呆攔截：「${fac.name}」為僅具納骨機能場地，嚴禁設為冷鏈車卸載目的地！請改選甲類或乙-1類場地。`;
-        setModalError(msg);
-        setFeedback({ type: 'err', text: msg });
-        return;
-      }
-    }
-
-    // 強制防呆 2：緊急臨時埋葬必須填寫旅長核定人
+    // 強制防呆：緊急臨時埋葬必須填寫旅長核定人
     if (editingCase.stage === 'temp_burial' && !editingCase.burial_approved_by.trim()) {
       const msg =
         '依軍墓勤務 SOP，執行孤立緊急臨時埋葬須經旅長（或以上主官）核定，請填寫核定主官職稱與姓名。';
@@ -484,22 +533,6 @@ export function MortuaryModule({
       const msg = err instanceof Error ? err.message : '儲存軍墓案件失敗';
       setModalError(msg);
       setFeedback({ type: 'err', text: msg });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleAdjustOccupancy(fac: MortuaryFacility, delta: number) {
-    setBusy(true);
-    setFeedback(null);
-    try {
-      await updateMortuaryFacilityOccupancy(profile, fac, fac.freezer_occupied + delta);
-      await onChanged();
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : '更新冰櫃佔用失敗',
-      });
     } finally {
       setBusy(false);
     }
@@ -581,14 +614,7 @@ export function MortuaryModule({
       return;
     }
 
-    const fac = bundle.mortuaryFacilities.find((f) => f.id === batchFacId);
-    if (fac && !fac.allow_cold_chain_dropoff) {
-      const msg = `防呆攔截：「${fac.name}」為乙-2 類僅納骨場地，嚴禁設為批次卸載目的地！`;
-      setModalError(msg);
-      setFeedback({ type: 'err', text: msg });
-      return;
-    }
-
+    const fac = freezerList.find((f) => f.id === batchFacId || f.facility === batchFacId);
     const hp = bundle.mortuaryHandoverPoints.find((h) => h.id === batchHpId);
     const parsedTemp = batchTemp.trim() === '' ? null : Number(batchTemp);
 
@@ -600,7 +626,7 @@ export function MortuaryModule({
         ...c,
         stage: batchStage,
         ...(hp ? { handover_point_id: hp.id, handover_point_label: `${hp.code} ${hp.name}` } : {}),
-        ...(fac ? { destination_facility_id: fac.id, destination_facility_name: fac.name } : {}),
+        ...(fac ? { destination_facility_id: null, destination_facility_name: fac.facility } : {}),
         ...(batchPlate.trim() ? { carrier_plate: batchPlate.trim() } : {}),
         ...(batchDriver.trim() ? { carrier_driver: batchDriver.trim() } : {}),
         ...(batchPhone.trim() ? { carrier_phone: batchPhone.trim() } : {}),
@@ -612,7 +638,7 @@ export function MortuaryModule({
       setSelectedCaseIds(new Set());
       setFeedback({
         type: 'ok',
-        text: `已完成 ${cnt} 筆軍墓案件批次派車與分流設定${fac ? `（目的地：${fac.name}）` : ''}`,
+        text: `已完成 ${cnt} 筆軍墓案件批次派車與分流設定${fac ? `（目的地：${fac.facility}）` : ''}`,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : '批次派工失敗';
@@ -1324,9 +1350,9 @@ export function MortuaryModule({
                 },
                 {
                   id: 'facilities',
-                  label: `葬務場地防呆 (${bundle.mortuaryFacilities.length})`,
-                  shortLabel: `場地防呆 (${bundle.mortuaryFacilities.length})`,
-                  icon: Building2,
+                  label: `冷凍櫃即時監控 (${freezerList.length})`,
+                  shortLabel: `冷凍櫃 (${freezerList.length})`,
+                  icon: Snowflake,
                 },
                 {
                   id: 'cold_chain',
@@ -1367,7 +1393,7 @@ export function MortuaryModule({
           />
         </div>
 
-        {(subTab === 'facilities' || subTab === 'cold_chain') && axes.length > 0 && (
+        {subTab === 'cold_chain' && axes.length > 0 && (
           <select
             value={axisFilter}
             onChange={(e) => setAxisFilter(e.target.value)}
@@ -1752,117 +1778,163 @@ export function MortuaryModule({
       )}
 
       {/* ================================================================= */}
-      {/* 分頁 2：葬務場地分級防呆看板（甲類／乙-1類／乙-2類禁送） */}
+      {/* 分頁 2：殯儀館冷凍櫃即時量能監控（取代舊版模擬葬務場地防呆） */}
       {/* ================================================================= */}
       {subTab === 'facilities' && (
         <div className="space-y-4">
-          <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
-            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <span>
-              <strong>防呆原則：</strong>
-              冷凍車僅可分流卸載至【甲類（具火化場＋冰櫃）】或【乙-1 類（具遺體冰存機能）】；標示【乙-2 類（僅納骨塔）】者已於系統點交選單鎖定禁送，杜絕戰時誤送。
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-slate-300">
+              <span className="font-semibold text-white">燈號告警閾值：</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                正常 (&lt;70%)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+                警戒 (70%–85%)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
+                吃緊 (&gt;85%)
+              </span>
+              {freezerUpdatedAt && (
+                <span className="text-slate-400 tabular-nums">
+                  · 排程更新：{formatDateTime(freezerUpdatedAt)}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={freezerLoading}
+                onClick={() => void loadFreezerStatus()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${freezerLoading ? 'animate-spin' : ''}`} />
+                重新讀取
+              </button>
+              <a
+                href={`${import.meta.env.BASE_URL}freezer_dashboard.html`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 font-semibold transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                獨立戰情頁
+              </a>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredFacilities.map((fac) => {
-              const tierMeta = getFacilityTierMeta(fac.tier);
-              const pct =
-                fac.freezer_capacity > 0
-                  ? Math.round((fac.freezer_occupied / fac.freezer_capacity) * 100)
-                  : 0;
+          {(freezerFetchError || freezerList.some((f) => f.status === 'error')) && (
+            <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-rose-500/15 border border-rose-500/45 text-xs sm:text-sm text-rose-200 font-medium">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>
+                來源連線異常：部分或全部館別暫時無法取得即時資料，目前顯示最後一筆有效紀錄。
+              </span>
+            </div>
+          )}
 
-              return (
-                <div
-                  key={fac.id}
-                  className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${
-                    fac.allow_cold_chain_dropoff
-                      ? 'bg-slate-900 border-slate-800'
-                      : 'bg-rose-950/20 border-rose-500/40'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                          {fac.code}
-                        </span>
-                        <span className="text-sm font-bold text-white">{fac.name}</span>
-                      </div>
-                      <div className="text-xs text-slate-400 mt-1">
-                        {fac.axis} · {fac.district}
-                      </div>
-                    </div>
-                    <span
-                      className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap ${tierMeta.badgeClass}`}
-                    >
-                      {tierMeta.shortLabel}
-                    </span>
-                  </div>
+          {freezerList.length === 0 ? (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-400">
+              {freezerLoading ? '正在載入冷凍櫃即時量能數據...' : '目前尚無監控館別資料。'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {freezerList.map((f) => {
+                const rate = Number(f.occupancy_rate) || 0;
+                const pct = Math.max(0, Math.min(100, rate));
+                const light = getFreezerLightMeta(rate);
+                const isErr = f.status === 'error';
 
-                  {fac.allow_cold_chain_dropoff ? (
-                    <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-400">
-                          遺體冰櫃即時量能
-                          {fac.cremator_count > 0 && `（火化爐 ${fac.cremator_count} 座）`}
-                        </span>
-                        <span className="tabular-nums font-semibold text-white">
-                          {fac.freezer_occupied} / {fac.freezer_capacity} 櫃（{pct}%）
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            pct >= 85 ? 'bg-rose-500' : pct >= 60 ? 'bg-amber-400' : 'bg-emerald-500'
-                          }`}
-                          style={{ width: `${Math.min(100, pct)}%` }}
-                        />
-                      </div>
-                      {canEdit && (
-                        <div className="flex items-center justify-end gap-1.5 pt-1">
-                          <button
-                            type="button"
-                            disabled={busy || fac.freezer_occupied <= 0}
-                            onClick={() => void handleAdjustOccupancy(fac, -1)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-slate-200"
-                          >
-                            -1 櫃
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy || fac.freezer_occupied >= fac.freezer_capacity}
-                            onClick={() => void handleAdjustOccupancy(fac, 1)}
-                            className="px-2.5 py-1 rounded-lg bg-sky-600/30 hover:bg-sky-600 disabled:opacity-40 text-xs text-sky-200 hover:text-white"
-                          >
-                            +1 進冰櫃
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 font-medium">
-                      <Ban className="w-4 h-4 shrink-0" />
-                      無火化場與遺體冰櫃 — 系統已鎖定禁止設為冷鏈卸載點
-                    </div>
-                  )}
-
-                  <div className="text-xs text-slate-400 space-y-1">
-                    <div>地址：{fac.address || '—'}</div>
-                    {fac.phone && (
+                return (
+                  <div
+                    key={f.id}
+                    className={`rounded-2xl border p-4 sm:p-5 space-y-4 bg-slate-900 ${
+                      isErr ? 'border-rose-500/55' : 'border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
                       <div>
-                        電話：
-                        <a href={`tel:${fac.phone.replace(/[^0-9+]/g, '')}`} className="text-sky-400 hover:underline">
-                          {fac.phone}
-                        </a>
+                        <div className="text-base font-bold text-white flex items-center gap-2">
+                          <Snowflake className="w-4 h-4 text-sky-400 shrink-0" />
+                          {f.facility}
+                        </div>
+                        <div className="text-xs text-slate-400 mt-1">
+                          {f.region || '公立殯儀館'} · 去識別化即時統計（不含個資）
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border whitespace-nowrap ${light.badge}`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${light.dot}`} />
+                        {light.label}
+                      </span>
+                    </div>
+
+                    {isErr && (
+                      <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">
+                        <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                        <span>來源連線異常，顯示最後有效紀錄（{formatDateTime(f.updated_at)}）</span>
                       </div>
                     )}
-                    {fac.notes && <div className="text-slate-300 pt-0.5">{fac.notes}</div>}
+
+                    <div className="grid grid-cols-3 gap-2.5 text-center">
+                      <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+                        <div className="text-[11px] text-slate-400">總櫃數</div>
+                        <div className="text-xl font-bold text-white tabular-nums mt-0.5">
+                          {f.total}
+                        </div>
+                      </div>
+                      <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+                        <div className="text-[11px] text-slate-400">已使用</div>
+                        <div className={`text-xl font-bold tabular-nums mt-0.5 ${light.text}`}>
+                          {f.occupied}
+                        </div>
+                      </div>
+                      <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+                        <div className="text-[11px] text-slate-400">剩餘空櫃</div>
+                        <div className="text-xl font-bold text-emerald-400 tabular-nums mt-0.5">
+                          {f.available}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-400">冷凍櫃使用率</span>
+                        <span className={`font-bold tabular-nums ${light.text}`}>
+                          {rate.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${light.bar}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-xs text-slate-400">
+                      <span className="tabular-nums">
+                        最後更新：{formatDateTime(f.updated_at)}
+                      </span>
+                      {f.source_url && (
+                        <a
+                          href={f.source_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-medium"
+                        >
+                          官方來源
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -2456,34 +2528,40 @@ export function MortuaryModule({
 
                   <div>
                     <label className="block text-slate-400 mb-1">
-                      後送目的地（防呆鎖定：僅限甲類／乙-1類）
+                      後送目的地（即時冰櫃量能連動）
                     </label>
                     <select
-                      value={editingCase.destination_facility_id ?? ''}
+                      value={editingCase.destination_facility_name ?? ''}
                       onChange={(e) => {
-                        const fac = bundle.mortuaryFacilities.find((f) => f.id === e.target.value);
+                        const chosen = freezerList.find((f) => f.facility === e.target.value);
                         setEditingCase({
                           ...editingCase,
-                          destination_facility_id: fac?.id ?? null,
-                          destination_facility_name: fac?.name ?? '',
+                          destination_facility_id: null,
+                          destination_facility_name: chosen?.facility ?? e.target.value,
                         });
                       }}
                       style={{ colorScheme: 'dark' }}
                       className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white"
                     >
                       <option value="" className="bg-slate-900 text-white">尚未指派目的地</option>
-                      {bundle.mortuaryFacilities.map((fac) => (
+                      {freezerList.map((f) => (
                         <option
-                          key={fac.id}
-                          value={fac.id}
-                          disabled={!fac.allow_cold_chain_dropoff}
+                          key={f.id}
+                          value={f.facility}
                           className="bg-slate-900 text-white"
                         >
-                          {fac.allow_cold_chain_dropoff
-                            ? `[${fac.tier}] ${fac.name}（餘 ${Math.max(0, fac.freezer_capacity - fac.freezer_occupied)} 櫃）`
-                            : `⛔ [禁送] ${fac.name}（無冰櫃）`}
+                          {f.facility}（空櫃 {f.available}/{f.total}，{f.occupancy_rate.toFixed(1)}%）
                         </option>
                       ))}
+                      {editingCase.destination_facility_name &&
+                        !freezerList.some((f) => f.facility === editingCase.destination_facility_name) && (
+                          <option
+                            value={editingCase.destination_facility_name}
+                            className="bg-slate-900 text-white"
+                          >
+                            {editingCase.destination_facility_name}（既有紀錄）
+                          </option>
+                        )}
                     </select>
                   </div>
                 </div>
@@ -2768,7 +2846,7 @@ export function MortuaryModule({
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">後送目的地（甲類／乙-1 類，自動檢核空櫃量能）</label>
+                <label className="block text-slate-300 mb-1">後送目的地（即時冷凍櫃量能檢核）</label>
                 <select
                   value={batchFacId}
                   onChange={(e) => setBatchFacId(e.target.value)}
@@ -2776,30 +2854,26 @@ export function MortuaryModule({
                   className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-white"
                 >
                   <option value="">（維持各案原目的地）</option>
-                  {bundle.mortuaryFacilities.map((f) => {
-                    const remain = Math.max(0, f.freezer_capacity - f.freezer_occupied);
-                    return (
-                      <option key={f.id} value={f.id}>
-                        {f.allow_cold_chain_dropoff ? '✓' : '🚫 禁送'} {f.name}（剩餘空櫃 {remain}/{f.freezer_capacity}）
-                      </option>
-                    );
-                  })}
+                  {freezerList.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.facility}（剩餘空櫃 {f.available}/{f.total}，使用率 {f.occupancy_rate.toFixed(1)}%）
+                    </option>
+                  ))}
                 </select>
                 {(() => {
-                  const chosen = bundle.mortuaryFacilities.find((f) => f.id === batchFacId);
+                  const chosen = freezerList.find((f) => f.id === batchFacId);
                   if (!chosen) return null;
-                  if (!chosen.allow_cold_chain_dropoff) {
+                  if (chosen.status === 'error') {
                     return (
                       <div className="mt-1.5 text-rose-300 bg-rose-500/10 border border-rose-500/40 rounded-lg px-2.5 py-1.5">
-                        🚫 禁送場地：此場地為乙-2 類僅納骨機能，無法儲存！
+                        ⚠️ 來源連線異常：目前以最後有效紀錄（剩餘 {chosen.available} 櫃）估算，派送前請先電話複核！
                       </div>
                     );
                   }
-                  const remain = Math.max(0, chosen.freezer_capacity - chosen.freezer_occupied);
-                  if (selectedCaseIds.size > remain) {
+                  if (selectedCaseIds.size > chosen.available) {
                     return (
                       <div className="mt-1.5 text-amber-200 bg-amber-500/15 border border-amber-500/40 rounded-lg px-2.5 py-1.5">
-                        ⚠️ 冰櫃量能預警：本次派送 {selectedCaseIds.size} 具，超過「{chosen.name}」剩餘空櫃（{remain} 櫃），建議分批分流至跨區備援館或 40 呎移動冷凍貨櫃！
+                        ⚠️ 冰櫃量能預警：本次派送 {selectedCaseIds.size} 具，超過「{chosen.facility}」剩餘空櫃（{chosen.available} 櫃），建議分批分流至其他備援館或 40 呎移動冷凍貨櫃！
                       </div>
                     );
                   }

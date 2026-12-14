@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>殯儀館冷凍櫃即時量能監控 — 勤務支援管理系統</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #020617;
+      --surface: #0f172a;
+      --surface-2: #0b1120;
+      --border: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --sky: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #f43f5e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 15% 10%, rgba(14, 165, 233, 0.14), transparent 40%),
+                  radial-gradient(circle at 85% 90%, rgba(16, 185, 129, 0.10), transparent 40%),
+                  var(--bg);
+      color: var(--text);
+      font-family: "Microsoft JhengHei", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+      line-height: 1.55;
+      padding: 24px 16px 48px;
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 22px;
+    }
+    .title-wrap h1 {
+      font-size: clamp(1.35rem, 2.5vw, 1.85rem);
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .title-wrap p {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 15px;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 0.88rem;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover { background: #334155; border-color: #475569; }
+    .btn-primary { background: #0284c7; border-color: #0ea5e9; }
+    .btn-primary:hover { background: #0369a1; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+      font-size: 0.85rem;
+    }
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+    }
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      margin-right: 6px;
+    }
+    .dot-green { background: var(--green); box-shadow: 0 0 8px rgba(16, 185, 129, 0.7); }
+    .dot-amber { background: var(--amber); box-shadow: 0 0 8px rgba(245, 158, 11, 0.7); }
+    .dot-red { background: var(--red); box-shadow: 0 0 8px rgba(244, 63, 94, 0.7); }
+
+    .banner-error {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      background: rgba(244, 63, 94, 0.14);
+      border: 1.5px solid rgba(244, 63, 94, 0.55);
+      color: #fecdd3;
+      border-radius: 14px;
+      padding: 14px 18px;
+      margin-bottom: 20px;
+      font-size: 0.92rem;
+      font-weight: 700;
+    }
+    .banner-error.show { display: flex; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .summary-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 18px;
+    }
+    .summary-card .lbl { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+    .summary-card .val {
+      font-size: 2rem;
+      font-weight: 800;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 18px;
+    }
+    .fac-card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+    }
+    .fac-card.is-error { border-color: rgba(244, 63, 94, 0.6); }
+    .fac-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .fac-name { font-size: 1.18rem; font-weight: 800; color: #fff; }
+    .fac-region { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      border: 1px solid;
+      white-space: nowrap;
+    }
+    .pill-green { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.45); }
+    .pill-amber { background: rgba(245, 158, 11, 0.16); color: #fde68a; border-color: rgba(245, 158, 11, 0.45); }
+    .pill-red { background: rgba(244, 63, 94, 0.18); color: #fda4af; border-color: rgba(244, 63, 94, 0.5); }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .metric-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+    }
+    .metric-box .k { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .metric-box .v {
+      font-size: 1.65rem;
+      font-weight: 800;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-wrap { display: flex; flex-direction: column; gap: 8px; }
+    .bar-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 0.86rem;
+    }
+    .bar-track {
+      height: 12px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+    .fill-green { background: linear-gradient(90deg, #059669, #34d399); }
+    .fill-amber { background: linear-gradient(90deg, #d97706, #fbbf24); }
+    .fill-red { background: linear-gradient(90deg, #e11d48, #fb7185); }
+
+    .card-error-note {
+      background: rgba(244, 63, 94, 0.14);
+      border: 1px solid rgba(244, 63, 94, 0.45);
+      color: #fecdd3;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .fac-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .fac-footer a {
+      color: var(--sky);
+      text-decoration: none;
+      font-weight: 700;
+    }
+    .fac-footer a:hover { text-decoration: underline; }
+
+    .compliance-note {
+      margin-top: 26px;
+      text-align: center;
+      font-size: 0.8rem;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="title-wrap">
+        <h1>❄️ 殯儀館冷凍櫃即時量能監控</h1>
+        <p>自動化定時彙整公立殯儀館冰櫃空位統計（去識別化純數據，支援軍墓冷鏈後送分流決策）</p>
+      </div>
+      <div class="actions">
+        <button id="btn-refresh" class="btn btn-primary" type="button">⟳ 重新讀取數據</button>
+        <a class="btn" href="./">← 返回勤務支援管理系統</a>
+      </div>
+    </header>
+
+    <div class="legend">
+      <div class="legend-items">
+        <strong>燈號告警閾值：</strong>
+        <span><i class="dot dot-green"></i>正常（&lt; 70%）</span>
+        <span><i class="dot dot-amber"></i>警戒（70% – 85%）</span>
+        <span><i class="dot dot-red"></i>吃緊（&gt; 85%）</span>
+      </div>
+      <div id="global-updated" style="color:#cbd5e1;font-variant-numeric:tabular-nums;">資料載入中...</div>
+    </div>
+
+    <div id="global-error" class="banner-error" role="alert">
+      <span>⚠️</span>
+      <span id="global-error-text">來源連線異常，目前顯示最後一筆有效紀錄。</span>
+    </div>
+
+    <section class="summary-grid" id="summary-grid"></section>
+    <main class="cards-grid" id="cards-grid"></main>
+
+    <footer class="compliance-note">
+      合規聲明：本監控頁面僅顯示去識別化之冷凍櫃統計數量（總櫃／已使用／空櫃／使用率），嚴格排除任何往生者姓名與聯絡電話。
+    </footer>
+  </div>
+
+  <script>
+    const DATA_URL = './data/freezer_status.json';
+
+    function formatTime(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return d.toLocaleString('zh-TW', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      });
+    }
+
+    function getTone(rate) {
+      if (rate > 85) {
+        return { label: '吃緊 (>85%)', pill: 'pill-red', fill: 'fill-red', dot: 'dot-red', text: '#fda4af' };
+      }
+      if (rate >= 70) {
+        return { label: '警戒 (70-85%)', pill: 'pill-amber', fill: 'fill-amber', dot: 'dot-amber', text: '#fde68a' };
+      }
+      return { label: '正常 (<70%)', pill: 'pill-green', fill: 'fill-green', dot: 'dot-green', text: '#6ee7b7' };
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function loadFreezerData() {
+      const btn = document.getElementById('btn-refresh');
+      const errBanner = document.getElementById('global-error');
+      const errText = document.getElementById('global-error-text');
+      const updatedEl = document.getElementById('global-updated');
+      const summaryEl = document.getElementById('summary-grid');
+      const cardsEl = document.getElementById('cards-grid');
+
+      btn.disabled = true;
+      btn.textContent = '載入中...';
+      try {
+        const res = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const list = Array.isArray(json.facilities) ? json.facilities : [json];
+
+        const hasError = list.some((f) => f.status === 'error');
+        if (hasError) {
+          errBanner.classList.add('show');
+          errText.textContent = '來源連線異常：部分或全部館別暫時無法連線，目前顯示最後一筆有效紀錄。';
+        } else {
+          errBanner.classList.remove('show');
+        }
+
+        updatedEl.textContent = `系統排程更新：${formatTime(json.updated_at || list[0]?.updated_at)}`;
+
+        const sumTotal = list.reduce((s, f) => s + (Number(f.total) || 0), 0);
+        const sumOccupied = list.reduce((s, f) => s + (Number(f.occupied) || 0), 0);
+        const sumAvailable = list.reduce((s, f) => s + (Number(f.available) || 0), 0);
+        const avgRate = sumTotal > 0 ? ((sumOccupied / sumTotal) * 100).toFixed(1) : '0.0';
+        const avgTone = getTone(Number(avgRate));
+
+        summaryEl.innerHTML = `
+          <div class="summary-card">
+            <div class="lbl">監控館別數</div>
+            <div class="val" style="color:#7dd3fc;">${list.length} <span style="font-size:0.9rem;color:#94a3b8;">館</span></div>
+          </div>
+          <div class="summary-card">
+            <div class="lbl">總冷凍櫃數</div>
+            <div class="val">${sumTotal} <span style="font-size:0.9rem;color:#94a3b8;">櫃</span></div>
+          </div>
+          <div class="summary-card">
+            <div class="lbl">剩餘可用空櫃</div>
+            <div class="val" style="color:#6ee7b7;">${sumAvailable} <span style="font-size:0.9rem;color:#94a3b8;">櫃</span></div>
+          </div>
+          <div class="summary-card">
+            <div class="lbl">整體使用率</div>
+            <div class="val" style="color:${avgTone.text};">${avgRate}%</div>
+          </div>
+        `;
+
+        cardsEl.innerHTML = list.map((f) => {
+          const rate = Number(f.occupancy_rate) || 0;
+          const pct = Math.max(0, Math.min(100, rate));
+          const tone = getTone(rate);
+          const isErr = f.status === 'error';
+          return `
+            <article class="fac-card ${isErr ? 'is-error' : ''}">
+              <div class="fac-hdr">
+                <div>
+                  <div class="fac-name">${escapeHtml(f.facility)}</div>
+                  <div class="fac-region">${escapeHtml(f.region || '公立殯儀館')}</div>
+                </div>
+                <span class="status-pill ${tone.pill}">
+                  <i class="dot ${tone.dot}" style="margin-right:0;"></i>
+                  ${tone.label}
+                </span>
+              </div>
+
+              ${isErr ? `
+                <div class="card-error-note">
+                  ⚠️ 來源連線異常，目前顯示最後有效紀錄（最後更新：${escapeHtml(formatTime(f.updated_at))}）
+                </div>
+              ` : ''}
+
+              <div class="metrics">
+                <div class="metric-box">
+                  <div class="k">總櫃數</div>
+                  <div class="v">${Number(f.total) || 0}</div>
+                </div>
+                <div class="metric-box">
+                  <div class="k">已使用</div>
+                  <div class="v" style="color:${tone.text};">${Number(f.occupied) || 0}</div>
+                </div>
+                <div class="metric-box">
+                  <div class="k">剩餘空櫃</div>
+                  <div class="v" style="color:#6ee7b7;">${Number(f.available) || 0}</div>
+                </div>
+              </div>
+
+              <div class="bar-wrap">
+                <div class="bar-meta">
+                  <span style="color:#94a3b8;">冰櫃使用率</span>
+                  <strong style="color:${tone.text};font-size:1.05rem;font-variant-numeric:tabular-nums;">${rate.toFixed(1)}%</strong>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill ${tone.fill}" style="width:${pct}%;"></div>
+                </div>
+              </div>
+
+              <div class="fac-footer">
+                <span>最後更新：${escapeHtml(formatTime(f.updated_at))}</span>
+                ${f.source_url ? `<a href="${escapeHtml(f.source_url)}" target="_blank" rel="noreferrer">官方查詢來源 ↗</a>` : ''}
+              </div>
+            </article>
+          `;
+        }).join('');
+      } catch (err) {
+        errBanner.classList.add('show');
+        errText.textContent = `來源連線異常：無法讀取冷凍櫃監控數據（${err.message}）`;
+        updatedEl.textContent = '讀取失敗';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '⟳ 重新讀取數據';
+      }
+    }
+
+    document.getElementById('btn-refresh').addEventListener('click', loadFreezerData);
+    loadFreezerData();
+  </script>
+</body>
+</html>

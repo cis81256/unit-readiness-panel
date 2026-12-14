@@ -1,0 +1,17 @@
+{
+  "updated_at": "2026-12-14T21:09:40+08:00",
+  "facilities": [
+    {
+      "id": "taoyuan-main",
+      "facility": "桃園市政府殯葬管理所－桃園館",
+      "region": "桃園市",
+      "source_url": "https://taoyuanfuneral.tycg.gov.tw/Qdata/taoyuan-page7.aspx",
+      "updated_at": "2026-12-14T21:09:40+08:00",
+      "status": "ok",
+      "total": 246,
+      "occupied": 193,
+      "available": 53,
+      "occupancy_rate": 78.5
+    }
+  ]
+}
