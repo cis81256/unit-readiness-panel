@@ -31,6 +31,7 @@ import {
   toggleColdChainSurveyed,
   updateHandoverPointStatus,
 } from '../lib/dataService';
+import { MilitaryGridInput } from './MilitaryGridInput';
 import {
   buildGoogleMapsUrl,
   buildMortuaryCaseCotXml,
@@ -2361,14 +2362,23 @@ export function MortuaryModule({
                         className="w-full rounded-lg bg-slate-900 border border-purple-500/50 px-2.5 py-1.5 text-white"
                       />
                     </div>
-                    <div>
-                      <label className="block text-slate-300 mb-1">墓位 MGRS 座標</label>
-                      <input
-                        type="text"
-                        value={editingCase.burial_mgrs}
-                        onChange={(e) => setEditingCase({ ...editingCase, burial_mgrs: e.target.value })}
-                        placeholder="51RUQ ..."
-                        className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                    <div className="sm:col-span-2">
+                      <MilitaryGridInput
+                        label="孤立臨時埋葬墓位方格座標（支援 6/8/10 碼，建議用 1:25,000 8 碼或 10 碼精準定位）"
+                        mgrs={editingCase.burial_mgrs}
+                        lat={editingCase.burial_lat}
+                        lng={editingCase.burial_lng}
+                        onChangeMgrs={(val) =>
+                          setEditingCase({ ...editingCase, burial_mgrs: val })
+                        }
+                        onResolvedLatLng={(la, ln, full) =>
+                          setEditingCase({
+                            ...editingCase,
+                            burial_lat: la,
+                            burial_lng: ln,
+                            burial_mgrs: full,
+                          })
+                        }
                       />
                     </div>
                   </div>

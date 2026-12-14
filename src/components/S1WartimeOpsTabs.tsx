@@ -39,6 +39,7 @@ import {
   printReturneeSheet,
   printStragglerPass,
 } from '../lib/s1PrintTemplates';
+import { MilitaryGridInput } from './MilitaryGridInput';
 import type {
   BrigadeS1DocKind,
   BrigadeS1Plan,
@@ -1243,6 +1244,11 @@ export function S1WartimeOpsTabs({
                   />
                 </div>
               </div>
+              <MilitaryGridInput
+                label="發現／收容位置軍用方格座標（UTM 6／8／10 碼）"
+                mgrs={editingStraggler.mgrs}
+                onChangeMgrs={(val) => setEditingStraggler({ ...editingStraggler, mgrs: val })}
+              />
               <div>
                 <label className="block text-slate-400 mb-1">處置作為與備註</label>
                 <textarea
@@ -1431,6 +1437,11 @@ export function S1WartimeOpsTabs({
                 ))}
               </div>
 
+              <MilitaryGridInput
+                label="戰俘俘獲地點軍用方格座標（UTM 6／8／10 碼）"
+                mgrs={editingPow.mgrs}
+                onChangeMgrs={(val) => setEditingPow({ ...editingPow, mgrs: val })}
+              />
               <div>
                 <label className="block text-slate-400 mb-1">查扣軍用品／文件清冊與備註</label>
                 <textarea

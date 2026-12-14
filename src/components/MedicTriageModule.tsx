@@ -20,6 +20,7 @@ import {
   markRosterMemberStatus,
   medicCertifyDeathCase,
 } from '../lib/dataService';
+import { MilitaryGridInput } from './MilitaryGridInput';
 import {
   compressImageToDataUrl,
   formatDateTime,
@@ -877,17 +878,18 @@ export function MedicTriageModule({
                     className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
                   />
                 </div>
-                <div>
-                  <label className="block text-slate-400 mb-1">MGRS（ATAK）</label>
-                  <input
-                    type="text"
-                    value={deathMgrs}
-                    onChange={(e) => setDeathMgrs(e.target.value)}
-                    placeholder="51RUQ 03231 54500"
-                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
-                  />
-                </div>
               </div>
+              <MilitaryGridInput
+                mgrs={deathMgrs}
+                lat={deathLat}
+                lng={deathLng}
+                onChangeMgrs={setDeathMgrs}
+                onResolvedLatLng={(la, ln, full) => {
+                  setDeathLat(la.toFixed(6));
+                  setDeathLng(ln.toFixed(6));
+                  setDeathMgrs(full);
+                }}
+              />
 
               {/* 遺體存證拍照／上傳（選填） */}
               <div className="bg-rose-950/25 border border-rose-500/35 rounded-xl p-3 space-y-2">

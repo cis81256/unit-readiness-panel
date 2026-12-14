@@ -33,6 +33,7 @@ import {
   updateRosterMemberProfile,
   type RosterProfileInput,
 } from '../lib/dataService';
+import { MilitaryGridInput } from './MilitaryGridInput';
 import {
   buildAtakCotXml,
   buildGoogleMapsUrl,
@@ -1580,17 +1581,18 @@ export function RosterModule({
                       className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">MGRS（選填，ATAK對照）</label>
-                    <input
-                      type="text"
-                      value={markMgrs}
-                      onChange={(e) => setMarkMgrs(e.target.value)}
-                      placeholder="51RUQ 03231 54500"
-                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
-                    />
-                  </div>
                 </div>
+                <MilitaryGridInput
+                  mgrs={markMgrs}
+                  lat={markLat}
+                  lng={markLng}
+                  onChangeMgrs={setMarkMgrs}
+                  onResolvedLatLng={(la, ln, full) => {
+                    setMarkLat(la.toFixed(6));
+                    setMarkLng(ln.toFixed(6));
+                    setMarkMgrs(full);
+                  }}
+                />
               </div>
 
               {/* 非存活狀態：損耗類別與重要人員傷亡註記（連動戰鬥人員日報表） */}
@@ -2043,14 +2045,17 @@ export function RosterModule({
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-slate-400 mb-1">MGRS 座標（選填）</label>
-                  <input
-                    type="text"
-                    value={batchMgrs}
-                    onChange={(e) => setBatchMgrs(e.target.value)}
-                    placeholder="51RUQ 03231 54500"
-                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 font-mono text-white"
+                <div className="sm:col-span-2">
+                  <MilitaryGridInput
+                    mgrs={batchMgrs}
+                    lat={batchLat}
+                    lng={batchLng}
+                    onChangeMgrs={setBatchMgrs}
+                    onResolvedLatLng={(la, ln, full) => {
+                      setBatchLat(la.toFixed(6));
+                      setBatchLng(ln.toFixed(6));
+                      setBatchMgrs(full);
+                    }}
                   />
                 </div>
                 <div className="sm:col-span-2">
