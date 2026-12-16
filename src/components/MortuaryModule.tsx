@@ -24,6 +24,10 @@ import {
   Square,
   RefreshCw,
   ExternalLink,
+  Video,
+  Flame,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   batchSaveMortuaryCases,
@@ -65,6 +69,32 @@ interface LiveFreezerRecord {
   occupied: number;
   available: number;
   occupancy_rate: number;
+  cremator_count?: number;
+  daily_cremation_capacity?: number;
+  phone?: string;
+  video_room_url?: string;
+}
+
+const VIDEO_URLS_STORAGE_KEY = 'mortuary_video_urls_v1';
+
+function getFacilityVideoUrl(
+  f: LiveFreezerRecord,
+  customMap: Record<string, string>
+): string {
+  const custom = customMap[f.id]?.trim();
+  if (custom) return custom;
+  if (f.video_room_url?.trim()) return f.video_room_url.trim();
+  const safeId = (f.id || 'facility').replace(/[^a-zA-Z0-9_-]/g, '');
+  return `https://meet.jit.si/ProjectS1-Mortuary-${safeId}`;
+}
+
+function isEmbeddableVideoUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.includes('jit.si') || parsed.hostname.includes('jitsi');
+  } catch {
+    return false;
+  }
 }
 
 function getFreezerLightMeta(rate: number) {
@@ -403,6 +433,56 @@ export function MortuaryModule({
   const [freezerUpdatedAt, setFreezerUpdatedAt] = useState<string>('');
   const [freezerLoading, setFreezerLoading] = useState(false);
   const [freezerFetchError, setFreezerFetchError] = useState(false);
+
+  // 園區一鍵視訊通話彈窗與自訂視訊連結
+  const [videoCallFacility, setVideoCallFacility] = useState<LiveFreezerRecord | null>(null);
+  const [customVideoUrls, setCustomVideoUrls] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem(VIDEO_URLS_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [editingVideoUrl, setEditingVideoUrl] = useState('');
+  const [copiedVideoLink, setCopiedVideoLink] = useState(false);
+
+  function openFacilityVideoCall(f: LiveFreezerRecord) {
+    setVideoCallFacility(f);
+    setEditingVideoUrl(getFacilityVideoUrl(f, customVideoUrls));
+    setCopiedVideoLink(false);
+  }
+
+  function handleSaveCustomVideoUrl() {
+    if (!videoCallFacility) return;
+    const trimmed = editingVideoUrl.trim();
+    const next = { ...customVideoUrls };
+    if (trimmed) {
+      next[videoCallFacility.id] = trimmed;
+    } else {
+      delete next[videoCallFacility.id];
+    }
+    setCustomVideoUrls(next);
+    try {
+      localStorage.setItem(VIDEO_URLS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+    setFeedback({
+      type: 'ok',
+      text: `已更新「${videoCallFacility.facility}」專屬視訊通話連結`,
+    });
+  }
+
+  async function handleCopyVideoUrl(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedVideoLink(true);
+      setTimeout(() => setCopiedVideoLink(false), 2500);
+    } catch {
+      setFeedback({ type: 'err', text: '無法自動複製連結，請手動複製網址列。' });
+    }
+  }
 
   const loadFreezerStatus = useCallback(async () => {
     setFreezerLoading(true);
@@ -1915,6 +1995,47 @@ export function MortuaryModule({
                       </div>
                     </div>
 
+                    {/* 火化爐與預估日火化量能基準 */}
+                    {(f.cremator_count || f.daily_cremation_capacity) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs">
+                        <div className="flex items-center gap-1.5 text-amber-200 font-semibold">
+                          <Flame className="w-4 h-4 text-amber-400 shrink-0" />
+                          <span>火化能量基準</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5 tabular-nums">
+                          <span className="text-slate-200">
+                            火化爐 <strong className="text-amber-300">{f.cremator_count ?? 0}</strong> 座
+                          </span>
+                          <span className="text-slate-600">·</span>
+                          <span className="text-slate-200">
+                            預估日量能 <strong className="text-amber-300">約 {f.daily_cremation_capacity ?? 0} 具／日</strong>
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 一鍵視訊通話與園區總機聯繫列 */}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openFacilityVideoCall(f)}
+                        className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-md shadow-emerald-950/40"
+                      >
+                        <Video className="w-4 h-4 shrink-0" />
+                        一鍵視訊通話（園區／聯絡小組）
+                      </button>
+                      {f.phone && (
+                        <a
+                          href={`tel:${f.phone.replace(/[^0-9+]/g, '')}`}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-mono font-medium transition"
+                          title="撥打園區總機電話"
+                        >
+                          <Phone className="w-3.5 h-3.5 shrink-0" />
+                          {f.phone}
+                        </a>
+                      )}
+                    </div>
+
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-xs text-slate-400">
                       <span className="tabular-nums">
                         最後更新：{formatDateTime(f.updated_at)}
@@ -2956,6 +3077,148 @@ export function MortuaryModule({
           </form>
         </div>
       )}
+
+      {/* 園區一鍵視訊通話與即時量能同步彈窗 */}
+      {videoCallFacility && (() => {
+        const activeVideoUrl = getFacilityVideoUrl(videoCallFacility, customVideoUrls);
+        const canEmbed = isEmbeddableVideoUrl(activeVideoUrl);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-sm"
+            onClick={() => setVideoCallFacility(null)}
+          >
+            <div
+              className="w-full max-w-5xl max-h-[92vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* 視訊彈窗標頭：同步顯示園區名稱、空櫃與火化量能 */}
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-900">
+                <div>
+                  <div className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                    <Video className="w-4 h-4 text-emerald-400 shrink-0" />
+                    {videoCallFacility.facility} — 即時視訊通聯
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-semibold tabular-nums">
+                      剩餘空櫃：{videoCallFacility.available} / {videoCallFacility.total} 櫃（{Number(videoCallFacility.occupancy_rate || 0).toFixed(1)}%）
+                    </span>
+                    {videoCallFacility.cremator_count ? (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 font-semibold tabular-nums">
+                        火化爐 {videoCallFacility.cremator_count} 座 · 日約 {videoCallFacility.daily_cremation_capacity ?? 0} 具
+                      </span>
+                    ) : null}
+                    {videoCallFacility.phone && (
+                      <a
+                        href={`tel:${videoCallFacility.phone.replace(/[^0-9+]/g, '')}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-sky-300 font-mono"
+                      >
+                        <Phone className="w-3 h-3" />
+                        {videoCallFacility.phone}
+                      </a>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyVideoUrl(activeVideoUrl)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-200 text-xs font-semibold transition"
+                  >
+                    {copiedVideoLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        已複製連結
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        複製現場小組加入連結
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={activeVideoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    新分頁開啟
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setVideoCallFacility(null)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                    aria-label="關閉視訊通話"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* 嵌入式視訊通話視窗 */}
+              <div className="flex-1 bg-slate-950 min-h-[380px] sm:min-h-[460px] flex flex-col">
+                {canEmbed ? (
+                  <iframe
+                    src={activeVideoUrl}
+                    title={`${videoCallFacility.facility} 視訊通話`}
+                    allow="camera; microphone; fullscreen; display-capture; autoplay"
+                    className="w-full flex-1 min-h-[380px] sm:min-h-[460px] border-0"
+                  />
+                ) : (
+                  <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
+                    <Video className="w-12 h-12 text-emerald-400" />
+                    <div className="text-base font-bold text-white">
+                      此自訂視訊平台不支援內嵌框架，請點擊下方按鈕直接開啟通話
+                    </div>
+                    <p className="text-xs text-slate-400 max-w-md">
+                      （如 Google Meet、Microsoft Teams 或 LINE 會議室連結）
+                    </p>
+                    <a
+                      href={activeVideoUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                      立即前往視訊會議室
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {/* 演習聯絡小組說明與自訂視訊網址設定列 */}
+              <div className="px-4 sm:px-5 py-3 border-t border-slate-800 bg-slate-900/95 space-y-2 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <span className="text-slate-400 shrink-0 font-medium">
+                    專屬視訊網址（支援 Jitsi / Google Meet / Teams）：
+                  </span>
+                  <div className="flex-1 flex items-center gap-2">
+                    <input
+                      type="url"
+                      value={editingVideoUrl}
+                      onChange={(e) => setEditingVideoUrl(e.target.value)}
+                      placeholder="https://meet.jit.si/ProjectS1-Mortuary-..."
+                      className="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCustomVideoUrl}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold shrink-0"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      儲存連結
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  演習提示：請點選上方「複製現場小組加入連結」傳送給進駐園區之軍墓勤務聯絡小組手機（或民政窗口），雙方開啟即刻同框通聯；畫面請避開真實喪家與亡者以守禮儀個資。
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 存證照片放大檢視燈箱 */}
       {previewPhoto && (

@@ -27,14 +27,18 @@ OUTPUT_PATH = ROOT_DIR / "public" / "data" / "freezer_status.json"
 
 TZ_TW = timezone(timedelta(hours=8))
 
-# 多館擴充設定陣列（日後新增中壢館、新竹、新北等場館，直接擴充此清單即可）
-FACILITIES: list[dict[str, str]] = [
+# 多館擴充設定陣列（日後新增新竹、新北等場館，直接擴充此清單即可）
+FACILITIES: list[dict[str, Any]] = [
     {
         "id": "taoyuan-main",
         "facility": "桃園市政府殯葬管理所－桃園館",
         "region": "桃園市・桃園區",
         "url": "https://taoyuanfuneral.tycg.gov.tw/Qdata/taoyuan-page7.aspx",
         "parser": "taoyuan_aspx_table",
+        "cremator_count": 12,
+        "daily_cremation_capacity": 48,
+        "phone": "(03) 325-1569",
+        "video_room_url": "https://meet.jit.si/ProjectS1-Mortuary-Taoyuan",
     },
     {
         "id": "taoyuan-chungli",
@@ -42,6 +46,10 @@ FACILITIES: list[dict[str, str]] = [
         "region": "桃園市・中壢區",
         "url": "https://taoyuanfuneral.tycg.gov.tw/Qdata/chungli-page7.ASPX",
         "parser": "taoyuan_aspx_table",
+        "cremator_count": 10,
+        "daily_cremation_capacity": 40,
+        "phone": "(03) 452-2944",
+        "video_room_url": "https://meet.jit.si/ProjectS1-Mortuary-Chungli",
     },
 ]
 
@@ -107,12 +115,18 @@ def load_previous_records(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def fetch_single_facility(
-    cfg: dict[str, str],
+    cfg: dict[str, Any],
     previous: dict[str, Any] | None,
     now_iso: str,
 ) -> dict[str, Any]:
     """抓取單一館別冷凍櫃數據；失敗或 total == 0 時保留原本有效數據並標記 status='error'。"""
-    parser_fn = PARSERS.get(cfg.get("parser", ""))
+    base_meta = {
+        "cremator_count": int(cfg.get("cremator_count", 0)),
+        "daily_cremation_capacity": int(cfg.get("daily_cremation_capacity", 0)),
+        "phone": str(cfg.get("phone", "")),
+        "video_room_url": str(cfg.get("video_room_url", "")),
+    }
+    parser_fn = PARSERS.get(str(cfg.get("parser", "")))
     total = 0
     occupied = 0
     fetch_ok = False
@@ -145,6 +159,7 @@ def fetch_single_facility(
             "occupied": occupied,
             "available": available,
             "occupancy_rate": occupancy_rate,
+            **base_meta,
         }
 
     # 容錯保護：保留先前有效數值，僅將 status 設為 "error"
@@ -161,6 +176,7 @@ def fetch_single_facility(
             "occupied": int(previous.get("occupied", 0)),
             "available": int(previous.get("available", 0)),
             "occupancy_rate": float(previous.get("occupancy_rate", 0.0)),
+            **base_meta,
         }
 
     return {
@@ -174,6 +190,7 @@ def fetch_single_facility(
         "occupied": 0,
         "available": 0,
         "occupancy_rate": 0.0,
+        **base_meta,
     }
 
 

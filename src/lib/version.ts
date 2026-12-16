@@ -9,13 +9,24 @@ export interface ChangelogEntry {
 }
 
 /** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
-export const APP_VERSION = 'v2.4.0';
-export const APP_RELEASE_DATE = '2026-12-15';
+export const APP_VERSION = 'v2.5.0';
+export const APP_RELEASE_DATE = '2026-12-16';
 
 export const VERSIONING_POLICY =
   '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.5.0',
+    date: '2026-12-16',
+    category: 'minor',
+    title: '殯葬園區火化能量基準與一鍵視訊通話介面',
+    highlights: [
+      '於軍墓園區即時監控卡片與獨立戰情頁新增「火化爐座數與預估日火化量能」顯示（桃園館 12 座／日約 48 具、中壢館 10 座／日約 40 具）。',
+      '新增「一鍵視訊通話」嵌入式彈窗與總機撥號按鈕，通話畫面同步顯示園區即時空櫃與火化量能。',
+      '支援一鍵複製連結給派駐園區之軍墓聯絡小組手機加入，並可自訂 Jitsi / Google Meet / Teams 視訊網址。',
+    ],
+  },
   {
     version: 'v2.4.0',
     date: '2026-12-15',

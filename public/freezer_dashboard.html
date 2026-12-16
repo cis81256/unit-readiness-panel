@@ -237,6 +237,59 @@
       font-weight: 700;
     }
 
+    .cremator-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.82rem;
+      color: #fde68a;
+    }
+
+    .comm-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .btn-video {
+      flex: 1;
+      min-width: 150px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: #059669;
+      color: #fff;
+      font-size: 0.84rem;
+      font-weight: 700;
+      text-decoration: none;
+      border: 1px solid #10b981;
+    }
+    .btn-video:hover { background: #10b981; }
+    .btn-phone {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      color: #7dd3fc;
+      font-size: 0.84rem;
+      font-weight: 700;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+    .btn-phone:hover { background: #1e293b; }
+
     .fac-footer {
       display: flex;
       flex-wrap: wrap;
@@ -433,6 +486,18 @@
                 <div class="bar-track">
                   <div class="bar-fill ${tone.fill}" style="width:${pct}%;"></div>
                 </div>
+              </div>
+
+              ${(f.cremator_count || f.daily_cremation_capacity) ? `
+                <div class="cremator-bar">
+                  <strong>🔥 火化能量基準</strong>
+                  <span>火化爐 <strong>${Number(f.cremator_count) || 0}</strong> 座 · 預估日量能 <strong>約 ${Number(f.daily_cremation_capacity) || 0} 具／日</strong></span>
+                </div>
+              ` : ''}
+
+              <div class="comm-actions">
+                ${f.video_room_url ? `<a class="btn-video" href="${escapeHtml(f.video_room_url)}" target="_blank" rel="noreferrer">🎥 一鍵視訊通話（園區／聯絡小組）</a>` : ''}
+                ${f.phone ? `<a class="btn-phone" href="tel:${escapeHtml(String(f.phone).replace(/[^0-9+]/g, ''))}">📞 ${escapeHtml(f.phone)}</a>` : ''}
               </div>
 
               <div class="fac-footer">
