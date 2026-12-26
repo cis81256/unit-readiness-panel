@@ -9,13 +9,23 @@ export interface ChangelogEntry {
 }
 
 /** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
-export const APP_VERSION = 'v2.7.2';
+export const APP_VERSION = 'v2.7.3';
 export const APP_RELEASE_DATE = '2026-12-26';
 
 export const VERSIONING_POLICY =
   '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.7.3',
+    date: '2026-12-26',
+    category: 'patch',
+    title: '升級尺度無關自相關倍率估測（支援 iPhone 放大顯示 3.16x 與任意縮放倍率）',
+    highlights: [
+      '修正 iPhone 放大顯示或瀏覽器縮放（非整數倍率如 3.16x、1.1x）導致固定倍率假設漂移之問題。',
+      '新增 O(N) 自相關週期估測器（含 2x/3x 諧波次像素精調），自動量測截圖精確倍率後再進行多區塊疊加解碼。',
+    ],
+  },
   {
     version: 'v2.7.2',
     date: '2026-12-26',

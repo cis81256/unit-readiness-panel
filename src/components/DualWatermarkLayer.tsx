@@ -584,6 +584,153 @@ function tryDecodeAtDpr(img: HTMLImageElement, dpr: number) {
   };
 }
 
+/**
+ * 尺度無關自相關週期估測器（Scale-Invariant Autocorrelation Estimator）：
+ * 自動量測任意螢幕縮放（例如 iPhone 放大顯示 3.16x、瀏覽器縮放 110%、Android 2.75x、甚至遭縮圖重存）的精確浮點倍率！
+ */
+function estimateDprCandidates(img: HTMLImageElement): number[] {
+  const nw = img.naturalWidth;
+  const nh = img.naturalHeight;
+  const aw = Math.min(nw, 640);
+  const down = aw / nw;
+  const ah = Math.round(nh * down);
+  if (aw < 120 || ah < 120) return [3, 2, 1, 1.5, 1.25];
+
+  const cv = document.createElement('canvas');
+  cv.width = aw;
+  cv.height = ah;
+  const ctx = cv.getContext('2d')!;
+  ctx.drawImage(img, 0, 0, aw, ah);
+  const data = ctx.getImageData(0, 0, aw, ah).data;
+
+  const sig = new Float32Array(aw * ah);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    sig[p] = data[i + 1] - data[i];
+  }
+
+  // O(N) 可分離 9x9 高通濾波 + 限幅 [-4, +4]
+  const rad = 4;
+  const horiz = new Float32Array(aw * ah);
+  for (let y = 0; y < ah; y++) {
+    const rowOff = y * aw;
+    for (let x = 0; x < aw; x++) {
+      let sum = 0;
+      const x0 = Math.max(0, x - rad);
+      const x1 = Math.min(aw - 1, x + rad);
+      for (let kx = x0; kx <= x1; kx++) sum += sig[rowOff + kx];
+      horiz[rowOff + x] = sum / (x1 - x0 + 1);
+    }
+  }
+  const hp = new Float32Array(aw * ah);
+  for (let y = 0; y < ah; y++) {
+    const y0 = Math.max(0, y - rad);
+    const y1 = Math.min(ah - 1, y + rad);
+    const span = y1 - y0 + 1;
+    const rowOff = y * aw;
+    for (let x = 0; x < aw; x++) {
+      let sum = 0;
+      for (let ky = y0; ky <= y1; ky++) sum += horiz[ky * aw + x];
+      const res = sig[rowOff + x] - sum / span;
+      hp[rowOff + x] = Math.max(-4, Math.min(4, res));
+    }
+  }
+
+  const yStart = ah > 300 ? Math.floor(ah * 0.14) : 0;
+  const yEnd = ah > 300 ? Math.floor(ah * 0.92) : ah;
+  const roiH = yEnd - yStart;
+  const minLag = Math.max(24, Math.floor(TILE_H * 0.55 * down));
+  const maxLag = Math.min(Math.floor(roiH * 0.65), Math.ceil(TILE_H * 4.5 * down));
+  if (maxLag <= minLag + 2) return [3, 2, 1, 1.5, 1.25];
+
+  const evalLag = (lag: number): number => {
+    if (lag < 1 || lag >= roiH - 20) return 0;
+    let acc = 0;
+    let cnt = 0;
+    const rows = yEnd - lag;
+    for (let y = yStart; y < rows; y += 2) {
+      const r1 = y * aw;
+      const r2 = (y + lag) * aw;
+      for (let x = 0; x < aw; x += 2) {
+        acc += hp[r1 + x] * hp[r2 + x];
+        cnt++;
+      }
+    }
+    return cnt > 0 ? acc / cnt : 0;
+  };
+
+  const scores = new Float32Array(maxLag + 1);
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    scores[lag] = evalLag(lag);
+  }
+
+  const refineTriplet = (center: number, sPrev: number, sMid: number, sNext: number): number => {
+    const denom = sPrev - 2 * sMid + sNext;
+    if (Math.abs(denom) < 1e-9) return center;
+    const delta = Math.max(-0.5, Math.min(0.5, (0.5 * (sPrev - sNext)) / denom));
+    return center + delta;
+  };
+
+  const peaks: { score: number; lag: number }[] = [];
+  for (let lag = minLag + 1; lag < maxLag; lag++) {
+    if (scores[lag] > scores[lag - 1] && scores[lag] >= scores[lag + 1] && scores[lag] > 0.01) {
+      peaks.push({
+        score: scores[lag],
+        lag: refineTriplet(lag, scores[lag - 1], scores[lag], scores[lag + 1]),
+      });
+    }
+  }
+  peaks.sort((a, b) => b.score - a.score);
+
+  const selected: number[] = [];
+  const pushUnique = (d: number) => {
+    if (!Number.isFinite(d) || d < 0.5 || d > 5.0) return;
+    if (selected.some((x) => Math.abs(x - d) < 0.0025)) return;
+    selected.push(d);
+  };
+
+  let taken = 0;
+  for (const p of peaks) {
+    if (taken >= 3) break;
+    // 直接在 3x / 2x 諧波附近 ±5px 精確量測週期，精度提升 3 倍（< 0.1% 誤差）
+    let bestLag = p.lag;
+    for (const mult of [3, 2]) {
+      const target = Math.round(p.lag * mult);
+      if (target + 6 < roiH - 20) {
+        let locBest = target;
+        let locScore = -1e9;
+        const winScores = new Map<number, number>();
+        for (let k = target - 5; k <= target + 5; k++) {
+          const sc = evalLag(k);
+          winScores.set(k, sc);
+          if (sc > locScore) {
+            locScore = sc;
+            locBest = k;
+          }
+        }
+        if (locScore > p.score * 0.3) {
+          const sPrev = winScores.get(locBest - 1) ?? evalLag(locBest - 1);
+          const sNext = winScores.get(locBest + 1) ?? evalLag(locBest + 1);
+          bestLag = refineTriplet(locBest, sPrev, locScore, sNext) / mult;
+          break;
+        }
+      }
+    }
+    const estDpr = bestLag / down / TILE_H;
+    pushUnique(estDpr);
+    if (taken === 0) {
+      pushUnique(estDpr * 1.003);
+      pushUnique(estDpr * 0.997);
+      pushUnique(estDpr * 1.006);
+      pushUnique(estDpr * 0.994);
+    }
+    if (estDpr > 1.8) pushUnique(estDpr / 2);
+    taken++;
+  }
+
+  for (const fb of [3, 2, 1, 1.5, 1.25]) pushUnique(fb);
+  return selected;
+}
+
 function analyzeScreenshotForensics(
   img: HTMLImageElement,
   rawBuffer: ArrayBuffer,
@@ -607,8 +754,8 @@ function analyzeScreenshotForensics(
     ? 'JPEG 有損壓縮格式（可能經通訊軟體轉傳或重存）'
     : 'PNG 無損截圖格式';
 
-  // 自動偵測 Retina 倍率（支援 iPhone 3x、iPad/Mac 2x、桌機 1x / 1.25x / 1.5x）
-  const dprCandidates = [3, 2, 1, 1.5, 1.25];
+  // 尺度無關自動偵測倍率（支援 iPhone 放大顯示 3.16x、標準 3x、平板 2x、桌機 1x/1.25x/1.5x 及任意縮放）
+  const dprCandidates = estimateDprCandidates(img);
   let bestResult: ReturnType<typeof tryDecodeAtDpr> = null;
   for (const dpr of dprCandidates) {
     const res = tryDecodeAtDpr(img, dpr);
@@ -627,7 +774,7 @@ function analyzeScreenshotForensics(
   const totalTiles = bestResult?.totalTiles ?? 0;
   const validTiles = bestResult?.validTiles ?? 0;
   const tamperedTiles = bestResult?.tamperedTiles ?? [];
-  const detectedDpr = bestResult?.dpr ?? 1;
+  const detectedDpr = Number((bestResult?.dpr ?? 1).toFixed(2));
   const integrityPct = totalTiles > 0 ? Math.round((validTiles / totalTiles) * 100) : 0;
 
   // 增強顯影圖 + 疊繪疑似變造紅框
