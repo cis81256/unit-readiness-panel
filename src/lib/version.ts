@@ -9,13 +9,23 @@ export interface ChangelogEntry {
 }
 
 /** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
-export const APP_VERSION = 'v2.6.0';
+export const APP_VERSION = 'v2.6.1';
 export const APP_RELEASE_DATE = '2026-12-26';
 
 export const VERSIONING_POLICY =
   '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.6.1',
+    date: '2026-12-26',
+    category: 'patch',
+    title: '修復全站複製文字自動嵌入零寬字元隱寫追蹤',
+    highlights: [
+      '新增全站 copy 事件自動攔截，複製頁面任意文字即自動夾帶不可見零寬字元操作者標記（自動跳過輸入框與加密密文）。',
+      '強化零寬隱寫解碼器，貼上整頁或多段文字皆可精準掃描還原追蹤資訊。',
+    ],
+  },
   {
     version: 'v2.6.0',
     date: '2026-12-26',

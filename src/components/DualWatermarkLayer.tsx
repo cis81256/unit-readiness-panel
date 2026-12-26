@@ -26,26 +26,28 @@ export function embedZeroWidthTag(visibleText: string, forensicTag: string): str
 }
 
 export function extractZeroWidthTag(copiedText: string): string | null {
-  const first = copiedText.indexOf(ZW_MARK);
-  if (first < 0) return null;
-  const second = copiedText.indexOf(ZW_MARK, first + 1);
-  if (second < 0) return null;
-  const raw = copiedText.slice(first + 1, second);
-  let bits = '';
-  for (const ch of raw) {
-    if (ch === ZW_ZERO) bits += '0';
-    else if (ch === ZW_ONE) bits += '1';
+  const matches = copiedText.match(/\u200D[\u200B\u200C]{8,}\u200D/g);
+  if (!matches) return null;
+  for (const m of matches) {
+    const raw = m.slice(1, -1);
+    let bits = '';
+    for (const ch of raw) {
+      if (ch === ZW_ZERO) bits += '0';
+      else if (ch === ZW_ONE) bits += '1';
+    }
+    if (bits.length < 8 || bits.length % 8 !== 0) continue;
+    const bytes = new Uint8Array(bits.length / 8);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+    }
+    try {
+      const decoded = new TextDecoder().decode(bytes);
+      if (decoded.trim()) return decoded;
+    } catch {
+      // try next match
+    }
   }
-  if (bits.length < 8 || bits.length % 8 !== 0) return null;
-  const bytes = new Uint8Array(bits.length / 8);
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
-  }
-  try {
-    return new TextDecoder().decode(bytes);
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 function simpleHashHex(input: string): string {
@@ -161,6 +163,28 @@ export function DualWatermarkLayer({
     );
     return { visible, invisible };
   }, [zoneLabel, account, displayName, unitLabel, stamp, sessionId, forensicCode]);
+
+  // 全站複製事件攔截：複製任意頁面文字時自動嵌入不可見零寬字元隱寫追蹤標記（跳過加密同步碼輸入框以免破壞密文）
+  useEffect(() => {
+    const handleCopy = (e: ClipboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const selected = window.getSelection()?.toString() ?? '';
+      if (!selected.trim()) return;
+      if (
+        selected.trim().startsWith('S1SYNC:') ||
+        selected.trim().startsWith('S1ID:') ||
+        (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA'))
+      ) {
+        return;
+      }
+      if (!e.clipboardData) return;
+      const forensicTag = `${zoneLabel}|${account}|${displayName}|SID:${sessionId.slice(0, 8)}|${stamp}`;
+      e.clipboardData.setData('text/plain', embedZeroWidthTag(selected, forensicTag));
+      e.preventDefault();
+    };
+    document.addEventListener('copy', handleCopy);
+    return () => document.removeEventListener('copy', handleCopy);
+  }, [zoneLabel, account, displayName, sessionId, stamp]);
 
   // MutationObserver 防 F12 刪除或隱藏浮水印保護
   useEffect(() => {
