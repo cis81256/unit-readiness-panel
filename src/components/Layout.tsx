@@ -18,8 +18,10 @@ import {
   RotateCcw,
   Filter,
   Tag,
+  ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { DualWatermarkLayer, WatermarkInspectorPanel } from './DualWatermarkLayer';
 import { buildUnitTreeList, canEditModule, canManageUnits, canManageUsers, canViewModule } from '../lib/format';
 import {
   APP_RELEASE_DATE,
@@ -57,6 +59,8 @@ export function Layout({
   const { profile, signOut, isDemoMode } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [forensicsOpen, setForensicsOpen] = useState(false);
+  const [sessionId] = useState(() => Math.random().toString(16).slice(2, 10).toUpperCase());
 
   const isCivilCarrier = Boolean(profile?.is_civil_carrier);
   const isMedic = Boolean(profile?.is_medic);
@@ -294,6 +298,20 @@ export function Layout({
           <div className="text-[11px] text-slate-500 mt-0.5 truncate">{profile?.email}</div>
         </div>
 
+        {profile?.role === 'admin' && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setForensicsOpen(true);
+            }}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold transition"
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            保防浮水印鑑識工具
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => void signOut()}
@@ -317,8 +335,25 @@ export function Layout({
       activeTab === 'personnel' ||
       activeTab === 'equipment');
 
+  const watermarkZoneLabel = isCivilCarrier
+    ? '冷鏈隔離視圖'
+    : isMedic
+      ? '野戰檢傷機敏'
+      : '勤務支援機敏';
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex relative">
+      {/* 全站雙層防截圖外流浮水印（可視防刪淡浮水印 + 不可視 AI-WM 保防微點陣） */}
+      {profile && (
+        <DualWatermarkLayer
+          zoneLabel={watermarkZoneLabel}
+          account={profile.email}
+          displayName={profile.display_name || profile.email}
+          unitLabel={profile.title || (isCivilCarrier ? '合約冷鏈承運商' : '勤務支援管理系統')}
+          sessionId={sessionId}
+        />
+      )}
+
       {/* 桌機版固定側邊欄 */}
       <aside className="hidden lg:block w-64 shrink-0 bg-slate-900 border-r border-slate-800 sticky top-0 h-screen">
         {sidebarContent}
@@ -525,6 +560,44 @@ export function Layout({
                   );
                 })}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 保防浮水印鑑識還原彈窗（管理員專用） */}
+      {forensicsOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setForensicsOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-slate-900 border border-amber-500/40 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400">
+                  <ShieldAlert className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-white">保防浮水印鑑識還原工具</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    還原外流截圖中之不可視 AI-WM 簽章碼與零寬字元隱寫追蹤標記
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForensicsOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                aria-label="關閉鑑識工具"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">
+              <WatermarkInspectorPanel />
             </div>
           </div>
         </div>

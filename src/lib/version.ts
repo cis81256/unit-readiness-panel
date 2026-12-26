@@ -9,13 +9,24 @@ export interface ChangelogEntry {
 }
 
 /** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
-export const APP_VERSION = 'v2.5.0';
-export const APP_RELEASE_DATE = '2026-12-16';
+export const APP_VERSION = 'v2.6.0';
+export const APP_RELEASE_DATE = '2026-12-26';
 
 export const VERSIONING_POLICY =
   '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.6.0',
+    date: '2026-12-26',
+    category: 'minor',
+    title: '全站雙層防截圖外流浮水印引擎與保防鑑識還原工具',
+    highlights: [
+      '全站整合雙層浮水印：可視斜向淡浮水印（含 MutationObserver 防 F12 刪除自動重建）併行不可視 AI-WM 保防微點陣隱寫圖層。',
+      '依帳號角色自動標註區段（勤務支援機敏／野戰檢傷機敏／冷鏈隔離視圖）與操作者帳號、時間戳及 SessionID。',
+      '管理員側邊欄新增「保防浮水印鑑識工具」彈窗，上傳疑似外流截圖即可增強顯影還原 AI-WM 簽章與零寬字元隱寫。',
+    ],
+  },
   {
     version: 'v2.5.0',
     date: '2026-12-16',
