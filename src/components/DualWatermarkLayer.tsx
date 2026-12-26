@@ -12,9 +12,10 @@ const ZW_ZERO = '\u200B';
 const ZW_ONE = '\u200C';
 const ZW_MARK = '\u200D';
 
-const TILE_W = 256;
-const TILE_H = 128;
-const CELL = 8;
+// 緊湊 192×96 CSS px 區塊（每格 6×6 px = 32×16 格），在窄螢幕手機上也能鋪滿 10+ 塊供疊加抗干擾解碼
+const TILE_W = 192;
+const TILE_H = 96;
+const CELL = 6;
 const COLS = TILE_W / CELL; // 32
 const ROWS = TILE_H / CELL; // 16
 const SYNC_BITS = '10110100110010101010011001011001';
@@ -131,20 +132,21 @@ function buildVisibleWatermarkTile(line1: string, line2: string): string {
   ctx.rotate((-24 * Math.PI) / 180);
   ctx.textAlign = 'center';
   ctx.font = '600 12px "Microsoft JhengHei", sans-serif';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.058)';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.055)';
   ctx.fillText(line1, 0, -5);
   ctx.font = '500 10px Consolas, monospace';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.048)';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.045)';
   ctx.fillText(line2, 0, 12);
   ctx.restore();
   return canvas.toDataURL('image/png');
 }
 
 /**
- * 第二層：真正肉眼無感（alpha 0.012，僅抬升 ~2-3 色階）之不可視結構化微點陣浮水印 (256x128)
- * 由於每格以 8x8=64 像素取均值解碼，信噪比提升 8 倍，肉眼在 OLED 螢幕上亦幾乎不可察覺，但仍可自動解碼。
+ * 第二層：肉眼無感（alpha 0.015，僅抬升 ~3 色階）之高通差分微點陣 (192x96)
+ * - bit=1 在 6x6 格子的中央 4x4 畫上微弱青色，外圍 1px 留空；
+ * - 解碼時計算「格內中心 - 格邊外框」高通差分，完全消除底下彩條／卡片顏色干擾！
  */
-function buildInvisibleForensicTile(compactPayload: string, forensicCode: string): string {
+function buildInvisibleForensicTile(compactPayload: string): string {
   const canvas = document.createElement('canvas');
   canvas.width = TILE_W;
   canvas.height = TILE_H;
@@ -153,18 +155,14 @@ function buildInvisibleForensicTile(compactPayload: string, forensicCode: string
   ctx.clearRect(0, 0, TILE_W, TILE_H);
 
   const bits = encodeForensicPayloadBits(compactPayload);
-  ctx.fillStyle = 'rgba(0, 255, 185, 0.013)';
-  for (let i = 0; i < bits.length && i < COLS * (ROWS - 2); i++) {
+  ctx.fillStyle = 'rgba(0, 255, 190, 0.016)';
+  for (let i = 0; i < bits.length && i < COLS * ROWS; i++) {
     if (bits[i] === '1') {
       const col = i % COLS;
       const row = Math.floor(i / COLS);
       ctx.fillRect(col * CELL + 1, row * CELL + 1, CELL - 2, CELL - 2);
     }
   }
-
-  ctx.font = '600 9px Consolas, monospace';
-  ctx.fillStyle = 'rgba(56, 255, 210, 0.011)';
-  ctx.fillText(`AI-WM:${forensicCode} ${compactPayload}`, 8, TILE_H - 4);
   return canvas.toDataURL('image/png');
 }
 
@@ -193,7 +191,15 @@ export function DualWatermarkLayer({
   );
 
   const compactPayload = useMemo(() => {
-    const zCode = zoneLabel.includes('冷鏈') ? 'DRV' : zoneLabel.includes('檢傷') ? 'MED' : 'S1';
+    const zCode = zoneLabel.includes('軍網')
+      ? 'MIL'
+      : zoneLabel.includes('民網')
+        ? 'CIV'
+        : zoneLabel.includes('冷鏈')
+          ? 'DRV'
+          : zoneLabel.includes('檢傷')
+            ? 'MED'
+            : 'S1';
     const shortAcc = account.replace(/@.*/, '').slice(0, 16);
     const sid = sessionId.slice(0, 6).toUpperCase();
     return `${zCode}|${shortAcc}|${sid}|${compactStamp}`;
@@ -205,9 +211,9 @@ export function DualWatermarkLayer({
     const line2 = `${unitLabel} · ${stamp} · SID:${sessionId.slice(0, 8)}`;
     return {
       visible: buildVisibleWatermarkTile(line1, line2),
-      invisible: buildInvisibleForensicTile(compactPayload, forensicCode),
+      invisible: buildInvisibleForensicTile(compactPayload),
     };
-  }, [zoneLabel, account, displayName, unitLabel, stamp, sessionId, forensicCode, compactPayload]);
+  }, [zoneLabel, account, displayName, unitLabel, stamp, sessionId, compactPayload]);
 
   useEffect(() => {
     const handleCopy = (e: ClipboardEvent) => {
@@ -320,7 +326,6 @@ interface ForensicReport {
   verdictDetail: string;
 }
 
-/** 僅比對明確修圖軟體「製作工具宣告」，避免誤報 iOS 原生截圖的 ICC/XMP 色彩描述檔 */
 const EDITING_SOFTWARE_PATTERNS: { name: string; re: RegExp }[] = [
   { name: 'Adobe Photoshop', re: /(CreatorTool|Software)[^<\n]{0,20}Adobe Photoshop/i },
   { name: 'GIMP', re: /Created with GIMP|GIMP\s+\d/i },
@@ -355,6 +360,15 @@ function parseCompactIdentity(payload: string) {
   };
 }
 
+function trimmedMean(vals: number[]): number {
+  if (vals.length === 0) return 0;
+  if (vals.length <= 2) return vals.reduce((a, b) => a + b, 0) / vals.length;
+  const sorted = [...vals].sort((a, b) => a - b);
+  const trim = Math.floor(sorted.length * 0.25);
+  const slice = sorted.slice(trim, sorted.length - trim);
+  return slice.reduce((a, b) => a + b, 0) / slice.length;
+}
+
 function tryDecodeAtDpr(img: HTMLImageElement, dpr: number) {
   const w = Math.round(img.naturalWidth / dpr);
   const h = Math.round(img.naturalHeight / dpr);
@@ -367,149 +381,205 @@ function tryDecodeAtDpr(img: HTMLImageElement, dpr: number) {
   ctx.drawImage(img, 0, 0, w, h);
   const data = ctx.getImageData(0, 0, w, h).data;
 
-  const sigMap = new Float32Array(w * h);
+  // 1) (G - R) 色彩差分通道：白字、灰字、深藍卡片邊框之 G-R 接近 0，只留青色微點陣訊號
+  const sig = new Float32Array(w * h);
   for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    sigMap[p] = (data[i + 1] - data[i]) * 0.65 + (data[i + 2] - data[i]) * 0.35;
+    sig[p] = data[i + 1] - data[i];
   }
 
-  function avgCellSignal(x0: number, y0: number): number {
-    let sum = 0;
-    let cnt = 0;
-    const xEnd = Math.min(w, x0 + CELL - 1);
-    const yEnd = Math.min(h, y0 + CELL - 1);
-    for (let y = y0 + 1; y < yEnd; y++) {
-      const rowOff = y * w;
-      for (let x = x0 + 1; x < xEnd; x++) {
-        sum += sigMap[rowOff + x];
-        cnt++;
+  // 2) O(N) 可分離 7x7 局部均值濾波 + 限幅 [-5, +5] 高通殘差（徹底消滅彩條與亮字干擾）
+  const rad = 3;
+  const horiz = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      const x0 = Math.max(0, x - rad);
+      const x1 = Math.min(w - 1, x + rad);
+      for (let kx = x0; kx <= x1; kx++) sum += sig[rowOff + kx];
+      horiz[rowOff + x] = sum / (x1 - x0 + 1);
+    }
+  }
+  const hp = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - rad);
+    const y1 = Math.min(h - 1, y + rad);
+    const span = y1 - y0 + 1;
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let ky = y0; ky <= y1; ky++) sum += horiz[ky * w + x];
+      const residual = sig[rowOff + x] - sum / span;
+      hp[rowOff + x] = Math.max(-5, Math.min(5, residual));
+    }
+  }
+
+  function cellHighPass(x0: number, y0: number): number {
+    let inSum = 0;
+    let outSum = 0;
+    for (let dy = 0; dy < CELL; dy++) {
+      const rowOff = (y0 + dy) * w + x0;
+      for (let dx = 0; dx < CELL; dx++) {
+        const v = hp[rowOff + dx];
+        if (dx >= 1 && dx <= CELL - 2 && dy >= 1 && dy <= CELL - 2) inSum += v;
+        else outSum += v;
       }
     }
-    return cnt > 0 ? sum / cnt : 0;
+    return inSum / 16 - outSum / 20;
   }
 
-  // 抗手機頂部網址列與任意裁切：先以 4px 粗掃描再 1px 精調鎖定 (ox, oy)
+  // 3) 將限幅高通圖折疊至 192×96 精確鎖定單像素相位 (bestOx, bestOy)
+  const folded = new Float32Array(TILE_W * TILE_H);
+  const foldedCnt = new Uint16Array(TILE_W * TILE_H);
+  const startY = h > TILE_H * 3 ? Math.floor(h * 0.14) : 0;
+  const endY = h > TILE_H * 3 ? Math.floor(h * 0.92) : h;
+
+  for (let y = startY; y < endY; y++) {
+    const ty = y % TILE_H;
+    const rowSrc = y * w;
+    const rowDst = ty * TILE_W;
+    for (let x = 0; x < w; x++) {
+      const tx = x % TILE_W;
+      folded[rowDst + tx] += hp[rowSrc + x];
+      foldedCnt[rowDst + tx]++;
+    }
+  }
+  for (let i = 0; i < folded.length; i++) {
+    if (foldedCnt[i] > 0) folded[i] /= foldedCnt[i];
+  }
+
+  function foldedCellHP(fx: number, fy: number): number {
+    let inSum = 0;
+    let outSum = 0;
+    for (let dy = 0; dy < CELL; dy++) {
+      const py = (fy + dy) % TILE_H;
+      const rowOff = py * TILE_W;
+      for (let dx = 0; dx < CELL; dx++) {
+        const px = (fx + dx) % TILE_W;
+        const v = folded[rowOff + px];
+        if (dx >= 1 && dx <= CELL - 2 && dy >= 1 && dy <= CELL - 2) inSum += v;
+        else outSum += v;
+      }
+    }
+    return inSum / 16 - outSum / 20;
+  }
+
+  // 全週期精確掃描最佳相位 (bestOx, bestOy)（步長 2px 粗掃 + 1px 精調，耗時 < 15ms）
   let bestOx = 0;
   let bestOy = 0;
   let bestScore = -1e9;
-  const maxOx = Math.min(TILE_W, w - TILE_W + 1);
-  const maxOy = Math.min(TILE_H, h - TILE_H + 1);
-  // 跳過手機最上方 15% 可能的瀏覽器網址列取樣
-  const sampleBaseY = h > TILE_H * 3 ? Math.floor((h * 0.2) / TILE_H) * TILE_H : 0;
-
-  for (let oy = 0; oy < maxOy; oy += 4) {
-    for (let ox = 0; ox < maxOx; ox += 4) {
-      let sum1 = 0, cnt1 = 0, sum0 = 0, cnt0 = 0;
-      const tilesX = Math.min(3, Math.floor((w - ox) / TILE_W));
-      const tilesY = Math.min(3, Math.floor((h - sampleBaseY - oy) / TILE_H));
-      for (let ty = 0; ty < Math.max(1, tilesY); ty++) {
-        const by = sampleBaseY + oy + ty * TILE_H;
-        if (by + TILE_H > h) continue;
-        for (let tx = 0; tx < Math.max(1, tilesX); tx++) {
-          const bx = ox + tx * TILE_W;
-          if (bx + TILE_W > w) continue;
-          for (let c = 0; c < COLS; c++) {
-            const val = avgCellSignal(bx + c * CELL, by);
-            if (SYNC_BITS[c] === '1') { sum1 += val; cnt1++; }
-            else { sum0 += val; cnt0++; }
-          }
-        }
-      }
-      const diff = (cnt1 ? sum1 / cnt1 : 0) - (cnt0 ? sum0 / cnt0 : 0);
-      if (diff > bestScore) {
-        bestScore = diff;
-        bestOx = ox;
-        bestOy = oy;
-      }
-    }
-  }
-
-  // 1px 精調微對齊（處理手機瀏覽器網址列高度非 4 倍數的偏移！）
-  const coarseOx = bestOx;
-  const coarseOy = bestOy;
-  for (let dy = -3; dy <= 3; dy++) {
-    for (let dx = -3; dx <= 3; dx++) {
-      const ox = (coarseOx + dx + TILE_W) % TILE_W;
-      const oy = (coarseOy + dy + TILE_H) % TILE_H;
-      if (ox + TILE_W > w || sampleBaseY + oy + TILE_H > h) continue;
-      let sum1 = 0, cnt1 = 0, sum0 = 0, cnt0 = 0;
-      const by = sampleBaseY + oy;
-      const bx = ox;
-      for (let c = 0; c < COLS; c++) {
-        const val = avgCellSignal(bx + c * CELL, by);
-        if (SYNC_BITS[c] === '1') { sum1 += val; cnt1++; }
-        else { sum0 += val; cnt0++; }
-      }
-      const diff = (cnt1 ? sum1 / cnt1 : 0) - (cnt0 ? sum0 / cnt0 : 0);
-      if (diff > bestScore) {
-        bestScore = diff;
-        bestOx = ox;
-        bestOy = oy;
-      }
-    }
-  }
-
-  const payloadVotes = new Map<string, number>();
-  const tileResults: { bx: number; by: number; valid: boolean }[] = [];
-
-  for (let by = bestOy; by + TILE_H <= h; by += TILE_H) {
-    for (let bx = bestOx; bx + TILE_W <= w; bx += TILE_W) {
+  for (let oy = 0; oy < TILE_H; oy += 2) {
+    for (let ox = 0; ox < TILE_W; ox += 2) {
       let s1 = 0, c1 = 0, s0 = 0, c0 = 0;
       for (let c = 0; c < COLS; c++) {
-        const v = avgCellSignal(bx + c * CELL, by);
-        if (SYNC_BITS[c] === '1') { s1 += v; c1++; }
-        else { s0 += v; c0++; }
+        const val = foldedCellHP((ox + c * CELL) % TILE_W, oy);
+        if (SYNC_BITS[c] === '1') { s1 += val; c1++; }
+        else { s0 += val; c0++; }
       }
-      const m1 = c1 ? s1 / c1 : 0;
-      const m0 = c0 ? s0 / c0 : 0;
-      const thresh = (m1 + m0) / 2;
-
-      if (m1 - m0 < 0.35) {
-        tileResults.push({ bx, by, valid: false });
-        continue;
+      const score = s1 / c1 - s0 / c0;
+      if (score > bestScore) {
+        bestScore = score;
+        bestOx = ox;
+        bestOy = oy;
       }
-
-      let bits = '';
-      for (let r = 0; r < ROWS - 2; r++) {
-        for (let c = 0; c < COLS; c++) {
-          bits += avgCellSignal(bx + c * CELL, by + r * CELL) >= thresh ? '1' : '0';
-        }
+    }
+  }
+  const cOx = bestOx, cOy = bestOy;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const ox = (cOx + dx + TILE_W) % TILE_W;
+      const oy = (cOy + dy + TILE_H) % TILE_H;
+      let s1 = 0, c1 = 0, s0 = 0, c0 = 0;
+      for (let c = 0; c < COLS; c++) {
+        const val = foldedCellHP((ox + c * CELL) % TILE_W, oy);
+        if (SYNC_BITS[c] === '1') { s1 += val; c1++; }
+        else { s0 += val; c0++; }
       }
-      const decoded = decodeBitsToPayload(bits);
-      if (decoded) {
-        payloadVotes.set(decoded, (payloadVotes.get(decoded) ?? 0) + 1);
-        tileResults.push({ bx, by, valid: true });
-      } else {
-        tileResults.push({ bx, by, valid: false });
+      const score = s1 / c1 - s0 / c0;
+      if (score > bestScore) {
+        bestScore = score;
+        bestOx = ox;
+        bestOy = oy;
       }
     }
   }
 
-  let winningPayload: string | null = null;
-  let maxVotes = 0;
-  for (const [k, v] of payloadVotes.entries()) {
-    if (v > maxVotes) { maxVotes = v; winningPayload = k; }
+  // 多區塊修剪均值疊加（Trimmed-Mean Stacking）：徹底消除彩色 UI 與文字干擾！
+  const tileCoords: { bx: number; by: number }[] = [];
+  for (let by = bestOy; by + TILE_H <= h; by += TILE_H) {
+    if (by + TILE_H < startY || by > endY) continue;
+    for (let bx = bestOx; bx + TILE_W <= w; bx += TILE_W) {
+      tileCoords.push({ bx, by });
+    }
+  }
+  if (tileCoords.length === 0) return null;
+
+  const totalBits = COLS * ROWS;
+  const stackedSignals = new Float32Array(totalBits);
+  for (let bitIdx = 0; bitIdx < totalBits; bitIdx++) {
+    const col = bitIdx % COLS;
+    const row = Math.floor(bitIdx / COLS);
+    const samples: number[] = [];
+    for (const { bx, by } of tileCoords) {
+      samples.push(cellHighPass(bx + col * CELL, by + row * CELL));
+    }
+    stackedSignals[bitIdx] = trimmedMean(samples);
   }
 
-  // 排除手機頂部／底部系統瀏覽器工具列：僅在「有效網頁邊界（首個有效列 ~ 末個有效列）」內計算變造區塊
-  const validRows = tileResults.filter((t) => t.valid).map((t) => t.by);
-  const minValidY = validRows.length ? Math.min(...validRows) : 0;
-  const maxValidY = validRows.length ? Math.max(...validRows) : h;
+  // 以 Row 0 同步碼自動決定最佳二值化門檻
+  let sync1 = 0, n1 = 0, sync0 = 0, n0 = 0;
+  for (let c = 0; c < COLS; c++) {
+    if (SYNC_BITS[c] === '1') { sync1 += stackedSignals[c]; n1++; }
+    else { sync0 += stackedSignals[c]; n0++; }
+  }
+  const thresh = (sync1 / n1 + sync0 / n0) / 2;
 
-  const activeTiles = validRows.length
-    ? tileResults.filter((t) => t.by >= minValidY && t.by <= maxValidY)
-    : tileResults;
+  let stackedBits = '';
+  for (let i = 0; i < totalBits; i++) {
+    stackedBits += stackedSignals[i] >= thresh ? '1' : '0';
+  }
 
-  const validTiles = activeTiles.filter((t) => t.valid).length;
-  const tamperedTiles = activeTiles
-    .filter((t) => !t.valid)
-    .map((t) => ({ x: t.bx * dpr, y: t.by * dpr, w: TILE_W * dpr, h: TILE_H * dpr }));
+  const winningPayload = decodeBitsToPayload(stackedBits);
+  if (!winningPayload) {
+    return {
+      dpr,
+      score: bestScore,
+      winningPayload: null,
+      validTiles: 0,
+      totalTiles: tileCoords.length,
+      tamperedTiles: [] as { x: number; y: number; w: number; h: number }[],
+    };
+  }
+
+  // 逐區塊變造偵測：將每個區塊的高通位元與正確 expectedBits 比對吻合率
+  const expectedBits = encodeForensicPayloadBits(winningPayload);
+  let validTiles = 0;
+  const tamperedTiles: { x: number; y: number; w: number; h: number }[] = [];
+
+  for (const { bx, by } of tileCoords) {
+    let matched = 0;
+    const checkLen = Math.min(expectedBits.length, totalBits);
+    for (let i = 0; i < checkLen; i++) {
+      const col = i % COLS;
+      const row = Math.floor(i / COLS);
+      const bit = cellHighPass(bx + col * CELL, by + row * CELL) >= thresh ? '1' : '0';
+      if (bit === expectedBits[i]) matched++;
+    }
+    const matchRate = matched / checkLen;
+    // 未遭塗改之區塊（即使疊有文字／進度條）吻合率仍遠高於隨機 50%，通常 >= 64%
+    if (matchRate >= 0.62) {
+      validTiles++;
+    } else {
+      tamperedTiles.push({ x: bx * dpr, y: by * dpr, w: TILE_W * dpr, h: TILE_H * dpr });
+    }
+  }
 
   return {
     dpr,
     score: bestScore,
     winningPayload,
     validTiles,
-    totalTiles: activeTiles.length,
+    totalTiles: tileCoords.length,
     tamperedTiles,
   };
 }
@@ -537,7 +607,7 @@ function analyzeScreenshotForensics(
     ? 'JPEG 有損壓縮格式（可能經通訊軟體轉傳或重存）'
     : 'PNG 無損截圖格式';
 
-  // 自動偵測 Retina 縮放倍率（支援 iPhone 3x、Mac/iPad 2x、桌機 1x / 1.25x / 1.5x）
+  // 自動偵測 Retina 倍率（支援 iPhone 3x、iPad/Mac 2x、桌機 1x / 1.25x / 1.5x）
   const dprCandidates = [3, 2, 1, 1.5, 1.25];
   let bestResult: ReturnType<typeof tryDecodeAtDpr> = null;
   for (const dpr of dprCandidates) {
@@ -546,13 +616,11 @@ function analyzeScreenshotForensics(
     if (
       !bestResult ||
       (res.winningPayload && !bestResult.winningPayload) ||
-      (Boolean(res.winningPayload) === Boolean(bestResult.winningPayload) &&
-        (res.validTiles > bestResult.validTiles ||
-          (res.validTiles === bestResult.validTiles && res.score > bestResult.score)))
+      (Boolean(res.winningPayload) === Boolean(bestResult.winningPayload) && res.score > bestResult.score)
     ) {
       bestResult = res;
     }
-    if (res.winningPayload && res.validTiles >= 3) break;
+    if (res.winningPayload) break;
   }
 
   const winningPayload = bestResult?.winningPayload ?? null;
@@ -562,7 +630,7 @@ function analyzeScreenshotForensics(
   const detectedDpr = bestResult?.dpr ?? 1;
   const integrityPct = totalTiles > 0 ? Math.round((validTiles / totalTiles) * 100) : 0;
 
-  // 產生增強顯影圖 + 疊繪疑似變造紅框
+  // 增強顯影圖 + 疊繪疑似變造紅框
   const w = img.naturalWidth;
   const h = img.naturalHeight;
   const outCanvas = document.createElement('canvas');
@@ -585,7 +653,7 @@ function analyzeScreenshotForensics(
   }
   octx.putImageData(oData, 0, 0);
 
-  if (winningPayload && tamperedTiles.length > 0 && integrityPct < 85) {
+  if (winningPayload && tamperedTiles.length > 0 && integrityPct < 80) {
     octx.strokeStyle = 'rgba(244, 63, 94, 0.92)';
     octx.fillStyle = 'rgba(244, 63, 94, 0.18)';
     octx.lineWidth = 2;
@@ -608,19 +676,19 @@ function analyzeScreenshotForensics(
     if (softwareTraces.length > 0) {
       verdict = 'tampered';
       verdictTitle = `⚠ 高度疑似遭修圖軟體變造（偵測痕跡：${softwareTraces.join(', ')}）`;
-      verdictDetail = `已自動還原外流者身分（偵測倍率 ${detectedDpr}x），但檔案含修圖軟體編輯紀錄，且有 ${tamperedTiles.length}/${totalTiles} 區塊校驗失效（完整率 ${integrityPct}%）。`;
+      verdictDetail = `已自動還原外流者身分（偵測倍率 ${detectedDpr}x），但檔案含修圖軟體編輯紀錄，且有 ${tamperedTiles.length}/${totalTiles} 區塊吻合異常（完整率 ${integrityPct}%）。`;
     } else if (integrityPct >= 75) {
       verdict = 'intact';
       verdictTitle = '✔ 原圖完整（未偵測到明顯人為變造）';
-      verdictDetail = `已自動鎖定 ${detectedDpr}x 螢幕倍率，網頁內容區 ${validTiles}/${totalTiles} 個隱寫區塊通過 CRC-16 校驗（完整率 ${integrityPct}%），無修圖軟體痕跡，外流來源高度可信。`;
+      verdictDetail = `已自動鎖定 ${detectedDpr}x 螢幕倍率，網頁內容區 ${validTiles}/${totalTiles} 個隱寫區塊通過高通校驗（完整率 ${integrityPct}%），無修圖軟體痕跡，外流來源高度可信。`;
     } else if (integrityPct >= 30) {
       verdict = 'tampered';
       verdictTitle = `⚠ 偵測到局部異常變造／塗抹區域（完整率 ${integrityPct}%）`;
-      verdictDetail = `已自動辨識外流來源（${detectedDpr}x），但網頁內容區有 ${tamperedTiles.length}/${totalTiles} 個區塊 CRC-16 失效（顯影圖已標紅框），疑似遭塗抹、馬賽克或改字！`;
+      verdictDetail = `已自動辨識外流來源（${detectedDpr}x），但網頁內容區有 ${tamperedTiles.length}/${totalTiles} 個區塊隱寫訊號遭破壞（顯影圖已標紅框），疑似遭塗抹、馬賽克或改字！`;
     } else {
       verdict = 'compressed_or_cropped';
       verdictTitle = `△ 疑似經過劇烈壓縮或裁切（完整率 ${integrityPct}%）`;
-      verdictDetail = `雖經壓縮或裁切，系統仍透過多區塊投票成功還原外流者資訊（${detectedDpr}x）。`;
+      verdictDetail = `雖經壓縮或裁切，系統仍透過多區塊疊加成功還原外流者資訊（${detectedDpr}x）。`;
     }
   } else if (softwareTraces.length > 0) {
     verdict = 'tampered';
@@ -692,7 +760,7 @@ export function WatermarkInspectorPanel() {
             1. 外流截圖自動鑑識（自動辨識外流者 ＋ 變造／修圖偵測）
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            上傳疑似外流截圖（支援桌機 1x、平板 2x、iPhone 3x Retina 原圖），系統自動對齊並解碼不可視隱寫點陣、執行 <strong className="text-slate-200">CRC-16 完整性校驗</strong>，直接還原外流帳號與時間，並以紅框標出疑似塗改處。
+            上傳疑似外流截圖（支援桌機 1x、平板 2x、iPhone 3x Retina 原圖），系統以高通差分＋多區塊疊加自動解碼不可視隱寫點陣並執行 <strong className="text-slate-200">CRC-16 完整性校驗</strong>，直接還原外流帳號與時間，並以紅框標出疑似塗改處。
           </p>
         </div>
 
@@ -779,7 +847,7 @@ export function WatermarkInspectorPanel() {
         {enhancedUrl && (
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-2.5">
             <div className="text-[11px] text-amber-300 mb-1.5 font-semibold">
-              增強顯影與變造熱區圖（紅框為 CRC-16 校驗失敗之疑似塗改／遮蔽區域）：
+              增強顯影與變造熱區圖（紅框為隱寫訊號遭破壞之疑似塗改／遮蔽區域）：
             </div>
             <img
               src={enhancedUrl}

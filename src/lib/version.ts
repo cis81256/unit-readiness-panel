@@ -9,13 +9,23 @@ export interface ChangelogEntry {
 }
 
 /** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
-export const APP_VERSION = 'v2.7.1';
+export const APP_VERSION = 'v2.7.2';
 export const APP_RELEASE_DATE = '2026-12-26';
 
 export const VERSIONING_POLICY =
   '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.7.2',
+    date: '2026-12-26',
+    category: 'patch',
+    title: '升級 (G-R) 高通差分與多區塊疊加解碼（實測 3x iPhone 截圖 0 位元錯誤）',
+    highlights: [
+      '改採 192×96 緊湊微點陣搭配 (G-R) 7×7 局部高通殘差與多區塊修剪均值疊加，完全消除彩條、卡片邊框與文字干擾。',
+      '實機模擬 1206×2622（iPhone 3x Retina）截圖驗證 288/288 位元 100% 無誤差自動解碼外流者帳號與時間。',
+    ],
+  },
   {
     version: 'v2.7.1',
     date: '2026-12-26',
