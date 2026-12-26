@@ -9,13 +9,23 @@ export interface ChangelogEntry {
 }
 
 /** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
-export const APP_VERSION = 'v2.7.3';
+export const APP_VERSION = 'v2.7.4';
 export const APP_RELEASE_DATE = '2026-12-26';
 
 export const VERSIONING_POLICY =
   '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.7.4',
+    date: '2026-12-26',
+    category: 'patch',
+    title: '強化直式手機截圖 2D 雙軸自相關與全寬折疊解碼（直橫屏皆 100% 通過）',
+    highlights: [
+      '自相關倍率估測加入橫向 2:1 週期聯合驗證，排除直式卡片上下間距的假峰值。',
+      '嚴格排除上下瀏覽器工具列干擾區塊，並於窄螢幕直式截圖啟用全畫面雙欄折疊解碼回退機制。',
+    ],
+  },
   {
     version: 'v2.7.3',
     date: '2026-12-26',

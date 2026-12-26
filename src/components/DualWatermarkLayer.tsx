@@ -504,12 +504,21 @@ function tryDecodeAtDpr(img: HTMLImageElement, dpr: number) {
     }
   }
 
-  // 多區塊修剪均值疊加（Trimmed-Mean Stacking）：徹底消除彩色 UI 與文字干擾！
+  // 多區塊修剪均值疊加（Trimmed-Mean Stacking）：僅取網頁內容區內完整區塊，避開上下瀏覽器工具列
   const tileCoords: { bx: number; by: number }[] = [];
   for (let by = bestOy; by + TILE_H <= h; by += TILE_H) {
-    if (by + TILE_H < startY || by > endY) continue;
+    if (by < startY - 8 || by + TILE_H > endY + 8) continue;
     for (let bx = bestOx; bx + TILE_W <= w; bx += TILE_W) {
       tileCoords.push({ bx, by });
+    }
+  }
+  // 若螢幕過小導致嚴格邊界無完整區塊，放寬邊界再取一次
+  if (tileCoords.length === 0) {
+    for (let by = bestOy; by + TILE_H <= h; by += TILE_H) {
+      if (by + TILE_H < startY || by > endY) continue;
+      for (let bx = bestOx; bx + TILE_W <= w; bx += TILE_W) {
+        tileCoords.push({ bx, by });
+      }
     }
   }
   if (tileCoords.length === 0) return null;
@@ -526,20 +535,43 @@ function tryDecodeAtDpr(img: HTMLImageElement, dpr: number) {
     stackedSignals[bitIdx] = trimmedMean(samples);
   }
 
-  // 以 Row 0 同步碼自動決定最佳二值化門檻
-  let sync1 = 0, n1 = 0, sync0 = 0, n0 = 0;
-  for (let c = 0; c < COLS; c++) {
-    if (SYNC_BITS[c] === '1') { sync1 += stackedSignals[c]; n1++; }
-    else { sync0 += stackedSignals[c]; n0++; }
-  }
-  const thresh = (sync1 / n1 + sync0 / n0) / 2;
+  const decodeFromSignals = (sigs: Float32Array) => {
+    let s1 = 0, n1 = 0, s0 = 0, n0 = 0;
+    for (let c = 0; c < COLS; c++) {
+      if (SYNC_BITS[c] === '1') { s1 += sigs[c]; n1++; }
+      else { s0 += sigs[c]; n0++; }
+    }
+    const th = (s1 / n1 + s0 / n0) / 2;
+    let bStr = '';
+    for (let i = 0; i < totalBits; i++) bStr += sigs[i] >= th ? '1' : '0';
+    return { payload: decodeBitsToPayload(bStr), thresh: th };
+  };
 
-  let stackedBits = '';
-  for (let i = 0; i < totalBits; i++) {
-    stackedBits += stackedSignals[i] >= thresh ? '1' : '0';
-  }
+  let { payload: winningPayload, thresh } = decodeFromSignals(stackedSignals);
 
-  const winningPayload = decodeBitsToPayload(stackedBits);
+  // 直式窄螢幕（例如 w=382 < 2*192）右半邊區塊會被裁掉 2px；改由全畫面折疊圖 folded 直接解碼可運用 100% 雙欄像素！
+  if (!winningPayload) {
+    const foldedSignals = new Float32Array(totalBits);
+    for (let bitIdx = 0; bitIdx < totalBits; bitIdx++) {
+      const col = bitIdx % COLS;
+      const row = Math.floor(bitIdx / COLS);
+      foldedSignals[bitIdx] = foldedCellHP(
+        (bestOx + col * CELL) % TILE_W,
+        (bestOy + row * CELL) % TILE_H
+      );
+    }
+    const foldedRes = decodeFromSignals(foldedSignals);
+    if (foldedRes.payload) {
+      winningPayload = foldedRes.payload;
+      // 區塊校驗門檻仍以單區塊訊號強度為準
+      let s1 = 0, n1 = 0, s0 = 0, n0 = 0;
+      for (let c = 0; c < COLS; c++) {
+        if (SYNC_BITS[c] === '1') { s1 += stackedSignals[c]; n1++; }
+        else { s0 += stackedSignals[c]; n0++; }
+      }
+      thresh = (s1 / n1 + s0 / n0) / 2;
+    }
+  }
   if (!winningPayload) {
     return {
       dpr,
@@ -658,9 +690,27 @@ function estimateDprCandidates(img: HTMLImageElement): number[] {
     return cnt > 0 ? acc / cnt : 0;
   };
 
+  const evalLagX = (lagX: number): number => {
+    if (lagX < 20 || lagX >= aw - 20) return 0;
+    let acc = 0;
+    let cnt = 0;
+    const cols = aw - lagX;
+    for (let y = yStart; y < yEnd; y += 2) {
+      const r = y * aw;
+      for (let x = 0; x < cols; x += 2) {
+        acc += hp[r + x] * hp[r + x + lagX];
+        cnt++;
+      }
+    }
+    return cnt > 0 ? acc / cnt : 0;
+  };
+
   const scores = new Float32Array(maxLag + 1);
   for (let lag = minLag; lag <= maxLag; lag++) {
-    scores[lag] = evalLag(lag);
+    const sy = evalLag(lag);
+    // 結合 2:1 橫向週期驗證（TILE_W = 2 * TILE_H），徹底排除直式頁面卡片上下間距的假峰值
+    const sx = lag * 2 < aw - 20 ? evalLagX(lag * 2) : 0;
+    scores[lag] = sy > 0 ? sy + Math.max(0, sx) * 1.2 : sy;
   }
 
   const refineTriplet = (center: number, sPrev: number, sMid: number, sNext: number): number => {
