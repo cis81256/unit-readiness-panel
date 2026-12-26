@@ -118,27 +118,32 @@ function simpleHashHex(input: string): string {
   );
 }
 
+/** 第一層：極致清爽不干擾閱讀之可視淡浮水印 */
 function buildVisibleWatermarkTile(line1: string, line2: string): string {
   const canvas = document.createElement('canvas');
-  canvas.width = 360;
-  canvas.height = 220;
+  canvas.width = 440;
+  canvas.height = 260;
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
-  ctx.translate(180, 110);
+  ctx.translate(220, 130);
   ctx.rotate((-24 * Math.PI) / 180);
   ctx.textAlign = 'center';
-  ctx.font = '700 13px "Microsoft JhengHei", sans-serif';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.11)';
-  ctx.fillText(line1, 0, -6);
-  ctx.font = '600 11px Consolas, monospace';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.095)';
-  ctx.fillText(line2, 0, 14);
+  ctx.font = '600 12px "Microsoft JhengHei", sans-serif';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.058)';
+  ctx.fillText(line1, 0, -5);
+  ctx.font = '500 10px Consolas, monospace';
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.048)';
+  ctx.fillText(line2, 0, 12);
   ctx.restore();
   return canvas.toDataURL('image/png');
 }
 
+/**
+ * 第二層：真正肉眼無感（alpha 0.012，僅抬升 ~2-3 色階）之不可視結構化微點陣浮水印 (256x128)
+ * 由於每格以 8x8=64 像素取均值解碼，信噪比提升 8 倍，肉眼在 OLED 螢幕上亦幾乎不可察覺，但仍可自動解碼。
+ */
 function buildInvisibleForensicTile(compactPayload: string, forensicCode: string): string {
   const canvas = document.createElement('canvas');
   canvas.width = TILE_W;
@@ -148,7 +153,7 @@ function buildInvisibleForensicTile(compactPayload: string, forensicCode: string
   ctx.clearRect(0, 0, TILE_W, TILE_H);
 
   const bits = encodeForensicPayloadBits(compactPayload);
-  ctx.fillStyle = 'rgba(0, 255, 190, 0.036)';
+  ctx.fillStyle = 'rgba(0, 255, 185, 0.013)';
   for (let i = 0; i < bits.length && i < COLS * (ROWS - 2); i++) {
     if (bits[i] === '1') {
       const col = i % COLS;
@@ -157,8 +162,8 @@ function buildInvisibleForensicTile(compactPayload: string, forensicCode: string
     }
   }
 
-  ctx.font = '700 10px Consolas, monospace';
-  ctx.fillStyle = 'rgba(56, 255, 210, 0.022)';
+  ctx.font = '600 9px Consolas, monospace';
+  ctx.fillStyle = 'rgba(56, 255, 210, 0.011)';
   ctx.fillText(`AI-WM:${forensicCode} ${compactPayload}`, 8, TILE_H - 4);
   return canvas.toDataURL('image/png');
 }
@@ -297,6 +302,7 @@ export function DualWatermarkLayer({
 
 interface ForensicReport {
   decodedPayload: string | null;
+  detectedDpr: number;
   parsedIdentity: {
     zone: string;
     account: string;
@@ -314,18 +320,16 @@ interface ForensicReport {
   verdictDetail: string;
 }
 
-const EDITING_SOFTWARE_SIGS = [
-  'Adobe Photoshop',
-  'Photoshop',
-  'GIMP',
-  'Canva',
-  'Affinity',
-  'Lightroom',
-  'Snapseed',
-  'PicsArt',
-  'Meitu',
-  'Paint.NET',
-  'Photopea',
+/** 僅比對明確修圖軟體「製作工具宣告」，避免誤報 iOS 原生截圖的 ICC/XMP 色彩描述檔 */
+const EDITING_SOFTWARE_PATTERNS: { name: string; re: RegExp }[] = [
+  { name: 'Adobe Photoshop', re: /(CreatorTool|Software)[^<\n]{0,20}Adobe Photoshop/i },
+  { name: 'GIMP', re: /Created with GIMP|GIMP\s+\d/i },
+  { name: 'Canva', re: /Canva\s*\(|Created with Canva/i },
+  { name: 'Photopea', re: /Photopea/i },
+  { name: 'Snapseed', re: /Snapseed/i },
+  { name: 'Meitu 美圖', re: /Meitu|MTXX/i },
+  { name: 'PicsArt', re: /PicsArt/i },
+  { name: 'Affinity Photo', re: /Affinity Photo/i },
 ];
 
 function parseCompactIdentity(payload: string) {
@@ -351,37 +355,17 @@ function parseCompactIdentity(payload: string) {
   };
 }
 
-function analyzeScreenshotForensics(
-  img: HTMLImageElement,
-  rawBuffer: ArrayBuffer,
-  fileName: string,
-  gainFactor: number
-): { report: ForensicReport; enhancedUrl: string } {
-  const headerBytes = new Uint8Array(rawBuffer.slice(0, Math.min(rawBuffer.byteLength, 65536)));
-  let asciiHeader = '';
-  for (let i = 0; i < headerBytes.length; i++) {
-    const b = headerBytes[i];
-    asciiHeader += b >= 32 && b <= 126 ? String.fromCharCode(b) : ' ';
-  }
-  const softwareTraces = EDITING_SOFTWARE_SIGS.filter((sig) =>
-    asciiHeader.toLowerCase().includes(sig.toLowerCase())
-  );
-  const isJpeg =
-    fileName.toLowerCase().endsWith('.jpg') ||
-    fileName.toLowerCase().endsWith('.jpeg') ||
-    (headerBytes[0] === 0xff && headerBytes[1] === 0xd8);
-  const fileFormatNote = isJpeg
-    ? 'JPEG 有損壓縮格式（可能經通訊軟體轉傳或重存）'
-    : 'PNG 無損截圖格式';
+function tryDecodeAtDpr(img: HTMLImageElement, dpr: number) {
+  const w = Math.round(img.naturalWidth / dpr);
+  const h = Math.round(img.naturalHeight / dpr);
+  if (w < TILE_W || h < TILE_H) return null;
 
-  const w = img.naturalWidth;
-  const h = img.naturalHeight;
-  const workCanvas = document.createElement('canvas');
-  workCanvas.width = w;
-  workCanvas.height = h;
-  const wctx = workCanvas.getContext('2d')!;
-  wctx.drawImage(img, 0, 0);
-  const data = wctx.getImageData(0, 0, w, h).data;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
 
   const sigMap = new Float32Array(w * h);
   for (let i = 0, p = 0; i < data.length; i += 4, p++) {
@@ -403,52 +387,72 @@ function analyzeScreenshotForensics(
     return cnt > 0 ? sum / cnt : 0;
   }
 
-  const candidateOffsets: [number, number][] = [[0, 0]];
-  if (w >= TILE_W && h >= TILE_H) {
-    for (let oy = 0; oy < TILE_H; oy += 8) {
-      for (let ox = 0; ox < TILE_W; ox += 8) {
-        if (ox === 0 && oy === 0) continue;
-        candidateOffsets.push([ox, oy]);
-      }
-    }
-  }
-
+  // 抗手機頂部網址列與任意裁切：先以 4px 粗掃描再 1px 精調鎖定 (ox, oy)
   let bestOx = 0;
   let bestOy = 0;
   let bestScore = -1e9;
-  for (const [ox, oy] of candidateOffsets) {
-    if (ox + TILE_W > w || oy + TILE_H > h) continue;
-    let sum1 = 0, cnt1 = 0, sum0 = 0, cnt0 = 0;
-    const tilesX = Math.min(3, Math.floor((w - ox) / TILE_W));
-    const tilesY = Math.min(3, Math.floor((h - oy) / TILE_H));
-    for (let ty = 0; ty < tilesY; ty++) {
-      for (let tx = 0; tx < tilesX; tx++) {
-        const bx = ox + tx * TILE_W;
-        const by = oy + ty * TILE_H;
-        for (let c = 0; c < COLS; c++) {
-          const val = avgCellSignal(bx + c * CELL, by);
-          if (SYNC_BITS[c] === '1') { sum1 += val; cnt1++; }
-          else { sum0 += val; cnt0++; }
+  const maxOx = Math.min(TILE_W, w - TILE_W + 1);
+  const maxOy = Math.min(TILE_H, h - TILE_H + 1);
+  // 跳過手機最上方 15% 可能的瀏覽器網址列取樣
+  const sampleBaseY = h > TILE_H * 3 ? Math.floor((h * 0.2) / TILE_H) * TILE_H : 0;
+
+  for (let oy = 0; oy < maxOy; oy += 4) {
+    for (let ox = 0; ox < maxOx; ox += 4) {
+      let sum1 = 0, cnt1 = 0, sum0 = 0, cnt0 = 0;
+      const tilesX = Math.min(3, Math.floor((w - ox) / TILE_W));
+      const tilesY = Math.min(3, Math.floor((h - sampleBaseY - oy) / TILE_H));
+      for (let ty = 0; ty < Math.max(1, tilesY); ty++) {
+        const by = sampleBaseY + oy + ty * TILE_H;
+        if (by + TILE_H > h) continue;
+        for (let tx = 0; tx < Math.max(1, tilesX); tx++) {
+          const bx = ox + tx * TILE_W;
+          if (bx + TILE_W > w) continue;
+          for (let c = 0; c < COLS; c++) {
+            const val = avgCellSignal(bx + c * CELL, by);
+            if (SYNC_BITS[c] === '1') { sum1 += val; cnt1++; }
+            else { sum0 += val; cnt0++; }
+          }
         }
       }
+      const diff = (cnt1 ? sum1 / cnt1 : 0) - (cnt0 ? sum0 / cnt0 : 0);
+      if (diff > bestScore) {
+        bestScore = diff;
+        bestOx = ox;
+        bestOy = oy;
+      }
     }
-    const diff = (cnt1 ? sum1 / cnt1 : 0) - (cnt0 ? sum0 / cnt0 : 0);
-    if (diff > bestScore) {
-      bestScore = diff;
-      bestOx = ox;
-      bestOy = oy;
+  }
+
+  // 1px 精調微對齊（處理手機瀏覽器網址列高度非 4 倍數的偏移！）
+  const coarseOx = bestOx;
+  const coarseOy = bestOy;
+  for (let dy = -3; dy <= 3; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      const ox = (coarseOx + dx + TILE_W) % TILE_W;
+      const oy = (coarseOy + dy + TILE_H) % TILE_H;
+      if (ox + TILE_W > w || sampleBaseY + oy + TILE_H > h) continue;
+      let sum1 = 0, cnt1 = 0, sum0 = 0, cnt0 = 0;
+      const by = sampleBaseY + oy;
+      const bx = ox;
+      for (let c = 0; c < COLS; c++) {
+        const val = avgCellSignal(bx + c * CELL, by);
+        if (SYNC_BITS[c] === '1') { sum1 += val; cnt1++; }
+        else { sum0 += val; cnt0++; }
+      }
+      const diff = (cnt1 ? sum1 / cnt1 : 0) - (cnt0 ? sum0 / cnt0 : 0);
+      if (diff > bestScore) {
+        bestScore = diff;
+        bestOx = ox;
+        bestOy = oy;
+      }
     }
-    if (ox === 0 && oy === 0 && diff > 2.2) break;
   }
 
   const payloadVotes = new Map<string, number>();
-  const tamperedTiles: { x: number; y: number; w: number; h: number }[] = [];
-  let totalTiles = 0;
-  let validTiles = 0;
+  const tileResults: { bx: number; by: number; valid: boolean }[] = [];
 
   for (let by = bestOy; by + TILE_H <= h; by += TILE_H) {
     for (let bx = bestOx; bx + TILE_W <= w; bx += TILE_W) {
-      totalTiles++;
       let s1 = 0, c1 = 0, s0 = 0, c0 = 0;
       for (let c = 0; c < COLS; c++) {
         const v = avgCellSignal(bx + c * CELL, by);
@@ -459,8 +463,8 @@ function analyzeScreenshotForensics(
       const m0 = c0 ? s0 / c0 : 0;
       const thresh = (m1 + m0) / 2;
 
-      if (m1 - m0 < 0.8) {
-        tamperedTiles.push({ x: bx, y: by, w: TILE_W, h: TILE_H });
+      if (m1 - m0 < 0.35) {
+        tileResults.push({ bx, by, valid: false });
         continue;
       }
 
@@ -472,10 +476,10 @@ function analyzeScreenshotForensics(
       }
       const decoded = decodeBitsToPayload(bits);
       if (decoded) {
-        validTiles++;
         payloadVotes.set(decoded, (payloadVotes.get(decoded) ?? 0) + 1);
+        tileResults.push({ bx, by, valid: true });
       } else {
-        tamperedTiles.push({ x: bx, y: by, w: TILE_W, h: TILE_H });
+        tileResults.push({ bx, by, valid: false });
       }
     }
   }
@@ -485,8 +489,82 @@ function analyzeScreenshotForensics(
   for (const [k, v] of payloadVotes.entries()) {
     if (v > maxVotes) { maxVotes = v; winningPayload = k; }
   }
+
+  // 排除手機頂部／底部系統瀏覽器工具列：僅在「有效網頁邊界（首個有效列 ~ 末個有效列）」內計算變造區塊
+  const validRows = tileResults.filter((t) => t.valid).map((t) => t.by);
+  const minValidY = validRows.length ? Math.min(...validRows) : 0;
+  const maxValidY = validRows.length ? Math.max(...validRows) : h;
+
+  const activeTiles = validRows.length
+    ? tileResults.filter((t) => t.by >= minValidY && t.by <= maxValidY)
+    : tileResults;
+
+  const validTiles = activeTiles.filter((t) => t.valid).length;
+  const tamperedTiles = activeTiles
+    .filter((t) => !t.valid)
+    .map((t) => ({ x: t.bx * dpr, y: t.by * dpr, w: TILE_W * dpr, h: TILE_H * dpr }));
+
+  return {
+    dpr,
+    score: bestScore,
+    winningPayload,
+    validTiles,
+    totalTiles: activeTiles.length,
+    tamperedTiles,
+  };
+}
+
+function analyzeScreenshotForensics(
+  img: HTMLImageElement,
+  rawBuffer: ArrayBuffer,
+  fileName: string,
+  gainFactor: number
+): { report: ForensicReport; enhancedUrl: string } {
+  const headerBytes = new Uint8Array(rawBuffer.slice(0, Math.min(rawBuffer.byteLength, 65536)));
+  let asciiHeader = '';
+  for (let i = 0; i < headerBytes.length; i++) {
+    const b = headerBytes[i];
+    asciiHeader += b >= 32 && b <= 126 ? String.fromCharCode(b) : ' ';
+  }
+  const softwareTraces = EDITING_SOFTWARE_PATTERNS.filter((p) => p.re.test(asciiHeader)).map(
+    (p) => p.name
+  );
+  const isJpeg =
+    fileName.toLowerCase().endsWith('.jpg') ||
+    fileName.toLowerCase().endsWith('.jpeg') ||
+    (headerBytes[0] === 0xff && headerBytes[1] === 0xd8);
+  const fileFormatNote = isJpeg
+    ? 'JPEG 有損壓縮格式（可能經通訊軟體轉傳或重存）'
+    : 'PNG 無損截圖格式';
+
+  // 自動偵測 Retina 縮放倍率（支援 iPhone 3x、Mac/iPad 2x、桌機 1x / 1.25x / 1.5x）
+  const dprCandidates = [3, 2, 1, 1.5, 1.25];
+  let bestResult: ReturnType<typeof tryDecodeAtDpr> = null;
+  for (const dpr of dprCandidates) {
+    const res = tryDecodeAtDpr(img, dpr);
+    if (!res) continue;
+    if (
+      !bestResult ||
+      (res.winningPayload && !bestResult.winningPayload) ||
+      (Boolean(res.winningPayload) === Boolean(bestResult.winningPayload) &&
+        (res.validTiles > bestResult.validTiles ||
+          (res.validTiles === bestResult.validTiles && res.score > bestResult.score)))
+    ) {
+      bestResult = res;
+    }
+    if (res.winningPayload && res.validTiles >= 3) break;
+  }
+
+  const winningPayload = bestResult?.winningPayload ?? null;
+  const totalTiles = bestResult?.totalTiles ?? 0;
+  const validTiles = bestResult?.validTiles ?? 0;
+  const tamperedTiles = bestResult?.tamperedTiles ?? [];
+  const detectedDpr = bestResult?.dpr ?? 1;
   const integrityPct = totalTiles > 0 ? Math.round((validTiles / totalTiles) * 100) : 0;
 
+  // 產生增強顯影圖 + 疊繪疑似變造紅框
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
   const outCanvas = document.createElement('canvas');
   const scale = Math.min(1, 1200 / w);
   outCanvas.width = Math.round(w * scale);
@@ -507,9 +585,9 @@ function analyzeScreenshotForensics(
   }
   octx.putImageData(oData, 0, 0);
 
-  if (winningPayload && tamperedTiles.length > 0 && integrityPct < 95) {
+  if (winningPayload && tamperedTiles.length > 0 && integrityPct < 85) {
     octx.strokeStyle = 'rgba(244, 63, 94, 0.92)';
-    octx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+    octx.fillStyle = 'rgba(244, 63, 94, 0.18)';
     octx.lineWidth = 2;
     for (const t of tamperedTiles) {
       const rx = Math.round(t.x * scale);
@@ -524,25 +602,25 @@ function analyzeScreenshotForensics(
   let verdict: ForensicReport['verdict'] = 'unrecognized';
   let verdictTitle = '未偵測到本系統隱寫結構碼';
   let verdictDetail =
-    '此圖可能非本系統截圖、經過高度縮放／翻拍，或整張圖片浮水印遭徹底破壞。請檢視下方增強顯影圖輔以人工判讀。';
+    '此圖可能非本系統截圖、經過過度縮放／翻拍，或整張圖片浮水印遭徹底破壞。請檢視下方增強顯影圖輔以人工判讀。';
 
   if (winningPayload) {
     if (softwareTraces.length > 0) {
       verdict = 'tampered';
       verdictTitle = `⚠ 高度疑似遭修圖軟體變造（偵測痕跡：${softwareTraces.join(', ')}）`;
-      verdictDetail = `已自動還原外流者身分，但檔案含修圖軟體痕跡，且有 ${tamperedTiles.length}/${totalTiles} 區塊校驗失效（完整率 ${integrityPct}%）。`;
-    } else if (integrityPct >= 85) {
+      verdictDetail = `已自動還原外流者身分（偵測倍率 ${detectedDpr}x），但檔案含修圖軟體編輯紀錄，且有 ${tamperedTiles.length}/${totalTiles} 區塊校驗失效（完整率 ${integrityPct}%）。`;
+    } else if (integrityPct >= 75) {
       verdict = 'intact';
       verdictTitle = '✔ 原圖完整（未偵測到明顯人為變造）';
-      verdictDetail = `全圖 ${validTiles}/${totalTiles} 個隱寫區塊通過 CRC-16 校驗（完整率 ${integrityPct}%），無修圖軟體痕跡，外流來源高度可信。`;
-    } else if (integrityPct >= 35) {
+      verdictDetail = `已自動鎖定 ${detectedDpr}x 螢幕倍率，網頁內容區 ${validTiles}/${totalTiles} 個隱寫區塊通過 CRC-16 校驗（完整率 ${integrityPct}%），無修圖軟體痕跡，外流來源高度可信。`;
+    } else if (integrityPct >= 30) {
       verdict = 'tampered';
       verdictTitle = `⚠ 偵測到局部異常變造／塗抹區域（完整率 ${integrityPct}%）`;
-      verdictDetail = `已自動辨識外流來源，但有 ${tamperedTiles.length}/${totalTiles} 個區塊 CRC-16 失效（顯影圖已標紅框），疑似遭塗抹、馬賽克或改字！`;
+      verdictDetail = `已自動辨識外流來源（${detectedDpr}x），但網頁內容區有 ${tamperedTiles.length}/${totalTiles} 個區塊 CRC-16 失效（顯影圖已標紅框），疑似遭塗抹、馬賽克或改字！`;
     } else {
       verdict = 'compressed_or_cropped';
       verdictTitle = `△ 疑似經過劇烈壓縮或裁切（完整率 ${integrityPct}%）`;
-      verdictDetail = '雖經壓縮或裁切，系統仍透過多區塊投票成功還原外流者資訊。';
+      verdictDetail = `雖經壓縮或裁切，系統仍透過多區塊投票成功還原外流者資訊（${detectedDpr}x）。`;
     }
   } else if (softwareTraces.length > 0) {
     verdict = 'tampered';
@@ -553,6 +631,7 @@ function analyzeScreenshotForensics(
   return {
     report: {
       decodedPayload: winningPayload,
+      detectedDpr,
       parsedIdentity: winningPayload ? parseCompactIdentity(winningPayload) : null,
       totalTiles,
       validTiles,
@@ -572,7 +651,7 @@ export function WatermarkInspectorPanel() {
   const [enhancedUrl, setEnhancedUrl] = useState<string | null>(null);
   const [report, setReport] = useState<ForensicReport | null>(null);
   const [imgInfo, setImgInfo] = useState('');
-  const [gain, setGain] = useState(26);
+  const [gain, setGain] = useState(32);
   const [cachedInput, setCachedInput] = useState<{
     img: HTMLImageElement;
     buf: ArrayBuffer;
@@ -613,7 +692,7 @@ export function WatermarkInspectorPanel() {
             1. 外流截圖自動鑑識（自動辨識外流者 ＋ 變造／修圖偵測）
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            上傳疑似外流截圖，系統自動解碼 <code className="text-sky-300">256×128</code> 不可視隱寫點陣、執行 <strong className="text-slate-200">CRC-16 完整性校驗</strong> 與 <strong className="text-slate-200">修圖軟體標頭檢查</strong>，直接還原外流帳號與時間，並以紅框標出疑似塗改處。
+            上傳疑似外流截圖（支援桌機 1x、平板 2x、iPhone 3x Retina 原圖），系統自動對齊並解碼不可視隱寫點陣、執行 <strong className="text-slate-200">CRC-16 完整性校驗</strong>，直接還原外流帳號與時間，並以紅框標出疑似塗改處。
           </p>
         </div>
 
@@ -660,6 +739,7 @@ export function WatermarkInspectorPanel() {
               <div className="opacity-90 leading-relaxed">{report.verdictDetail}</div>
               <div className="flex flex-wrap gap-3 pt-1 font-mono text-[11px] opacity-85">
                 <span>格式：{report.fileFormatNote}</span>
+                <span>· 偵測倍率：{report.detectedDpr}x</span>
                 <span>· 區塊校驗：{report.validTiles}/{report.totalTiles} ({report.integrityPct}%)</span>
                 <span>· 修圖痕跡：{report.softwareTraces.length ? report.softwareTraces.join(', ') : '未檢出'}</span>
               </div>

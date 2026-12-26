@@ -9,13 +9,24 @@ export interface ChangelogEntry {
 }
 
 /** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
-export const APP_VERSION = 'v2.7.0';
+export const APP_VERSION = 'v2.7.1';
 export const APP_RELEASE_DATE = '2026-12-26';
 
 export const VERSIONING_POLICY =
   '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.7.1',
+    date: '2026-12-26',
+    category: 'patch',
+    title: '調淡浮水印不影響閱讀、支援 iPhone 3x Retina 自動解碼並消除誤報',
+    highlights: [
+      '大幅調淡可視與不可視浮水印透明度（OLED 手機螢幕清晰判讀無干擾）。',
+      '鑑識引擎新增 3x / 2x / 1.5x / 1x Retina 多倍率自動對齊並排除瀏覽器網址列，精準還原 iPhone 截圖來源。',
+      '修正 iOS 原生截圖誤報 Photoshop 痕跡問題。',
+    ],
+  },
   {
     version: 'v2.7.0',
     date: '2026-12-26',
