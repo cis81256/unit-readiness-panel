@@ -9,13 +9,24 @@ export interface ChangelogEntry {
 }
 
 /** 系統目前正式版本號（採用語意化版本 vMAJOR.MINOR.PATCH） */
-export const APP_VERSION = 'v2.6.1';
+export const APP_VERSION = 'v2.7.0';
 export const APP_RELEASE_DATE = '2026-12-26';
 
 export const VERSIONING_POLICY =
   '本系統採語意化版本控制（vMAJOR.MINOR.PATCH）：主版號（MAJOR）代表核心架構或系統定位重大演進；次版號（MINOR）代表新增業務模組或功能擴充；修訂號（PATCH）代表錯誤修復、介面微調或資安修補。';
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: 'v2.7.0',
+    date: '2026-12-26',
+    category: 'minor',
+    title: '保防截圖自動辨識外流者與修圖變造偵測引擎',
+    highlights: [
+      '升級不可視浮水印為 256×128 抗裁切結構化位元點陣（內嵌操作者帳號／時間與 CRC-16 校驗碼）。',
+      '上傳疑似外流截圖即可自動辨識外流帳號、截圖時間、來源區段與 Session 簽章。',
+      '自動偵測修圖軟體標頭痕跡與局部區塊 CRC-16 破壞，於顯影圖以紅框標示疑似塗改／遮蔽區域。',
+    ],
+  },
   {
     version: 'v2.6.1',
     date: '2026-12-26',
